@@ -282,11 +282,30 @@ export function getAnchorName(detailType) {
   return anchorName;
 }
 
+const EMPH_STYLE = {
+  italic: "font-style:italic",
+  bold: "font-weight:bold",
+  underline: "text-decoration:underline",
+  super: "vertical-align:super;font-size:smaller",
+};
+
+// TEI-style tags kept in *_html: <lb/> -> line break, <emph render=x> -> styled span
+function markupToHtml(value) {
+  return String(value)
+    .replace(/<lb\s*\/?>/g, "<br>")
+    .replace(/<emph\b[^>]*>/g, (tag) => {
+      const render = (tag.match(/\brender\s*=\s*["']?(\w+)/) || [])[1];
+      return `<span style="${EMPH_STYLE[render] || ""}">`;
+    })
+    .replace(/<\/emph>/g, "</span>");
+}
+
 export function renderH4Section(profile, field, icon = null) {
   if (!profile.hasOwnProperty(field)) return "";
 
   const label = getLabel(field);
-  const value = profile[field + "_html"] ?? profile[field];
+  const html = profile[field + "_html"];
+  const value = html !== undefined ? markupToHtml(html) : profile[field];
 
   return `
     <div class="profilepart">

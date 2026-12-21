@@ -1,0 +1,76 @@
+{# Run header + headline numbers. Shared by run_detail.html and the export
+   (report.html). `export` (bool) drops the live-only bits (export button,
+   progress poller target, guide link). Expects: run, summary, by_kind. #}
+{% import "_macros.html" as m with context %}
+{% set t = run.totals or {} %}{% set s = summary or {} %}
+
+<h1>Run <span class="mono">{{ run._id[-8:] }}</span>
+  <span class="badge {{ {'completed':'ok','running':'info','queued':'mut','starting':'info','failed':'bad','cancelled':'warn'}.get(run.status,'mut') }}">{{ run.status }}</span>
+</h1>
+<p class="sub">
+  <b>{{ run.profile }}</b> ·
+  A <span class="mono hastip" title="{{ run.servers.a.url }}">{{ run.servers.a.name }}</span>
+  vs B <span class="mono hastip" title="{{ run.servers.b.url }}">{{ run.servers.b.name }}</span> ·
+  <span class="hastip" title="simulated network speed, applied to both">{{ run.throttle.a.label }}</span> ·
+  <span class="hastip" title="{{ gloss.concept('samples').definition }}">{{ run.samples_per_case }} samples/page</span>
+  {% if run.duration_s %} · {{ '%.0f' % run.duration_s }}s{% endif %}
+</p>
+{% if run.error %}<div class="flash error">{{ run.error }}</div>{% endif %}
+
+{% if not export %}
+  {% set fkw = {} %}
+  {% for k in ['verdict','kind','type','q','only'] %}{% if filters[k] %}{% set _ = fkw.update({k: filters[k]}) %}{% endif %}{% endfor %}
+  <p class="hint">
+    <a id="exportbtn" class="btn ghost sm" href="{{ url_for('run_report_html', run_id=run._id, **fkw) }}" download>Export report</a>
+    &nbsp;one self-contained page, every {{ 'matching ' if fkw }}case in full ·
+    <a href="{{ url_for('run_report_html', run_id=run._id, images=0, **fkw) }}" download>without screenshots</a>
+  </p>
+  {% set done = run.progress.done or 0 %}{% set tot = run.progress.total or 0 %}
+  {% if run.status in ('running','starting','queued') %}
+  <div class="panel"><div class="pbar"><span id="pb" style="width:{{ (100*done/tot) if tot else 0 }}%"></span></div>
+  <span class="small" id="pt">{{ done }}/{{ tot }}</span></div>
+  {% endif %}
+{% endif %}
+
+{% if release %}{% include "_release.html" %}{% endif %}
+
+<div class="cards">
+  {% for code in gloss.VERDICT_ORDER %}{% set g = gloss.verdict(code) %}
+  <div class="card {{ g.tone }}{{ ' z' if not t.get(code) }}" title="{{ g.term }} — {{ g.short }}">
+    <div class="n">{{ t.get(code,0) }}</div>
+    <div class="l">{{ g.label }}</div>
+  </div>
+  {% endfor %}
+  <div class="card{{ ' z' if not (s.timing_regressions or s.timing_improvements) }}" title="pages the candidate made measurably slower / faster than the reference">
+    <div class="n">{{ s.timing_regressions or 0 }} / {{ s.timing_improvements or 0 }}</div>
+    <div class="l">Slower / faster</div>
+  </div>
+</div>
+<p class="hint">Hover a card for what it means{% if not export %} · <a href="{{ url_for('guide') }}#verdicts">guide</a>{% endif %}</p>
+
+<div class="box" style="max-width:620px">
+  <h2>Speed &amp; size</h2>
+  <div class="scrollx"><table>
+  <thead><tr>
+    <th>measurement</th>
+    <th title="the median change across every page, candidate minus reference">typical change</th>
+    <th>%</th><th title="pages measured">pages</th></tr></thead>
+  <tbody>
+  {% for grp in [s.weight_agg, s.timing_agg] %}{% for k,v in (grp or {}).items() %}
+  <tr><td>{{ m.metric_name(k) }}</td>
+    <td class="delta {{ 'pos' if v.median_delta>0 else 'neg' if v.median_delta<0 else '' }}">{{ '%+g' % v.median_delta }}{{ (' ' ~ gloss.metric(k).unit) if gloss.metric(k).unit else '' }}</td>
+    <td class="delta {{ 'pos' if v.median_pct>0 else 'neg' if v.median_pct<0 else '' }}">{{ '%+.0f' % v.median_pct }}%</td>
+    <td class="small">{{ v.n }}</td></tr>
+  {% endfor %}{% endfor %}
+  </tbody></table></div>
+</div>
+
+<div class="box" style="max-width:900px">
+  <h2>By page kind</h2>
+  <div class="scrollx"><table>
+  <thead><tr><th>section</th>
+    {% for code in gloss.VERDICT_ORDER %}<th title="{{ gloss.verdict(code).term }} — {{ gloss.verdict(code).short }}">{{ gloss.verdict(code).label }}</th>{% endfor %}
+  </tr></thead>
+  <tbody>{% for k,b in by_kind.items() %}<tr><td>{{ k }}</td>
+  {% for code in gloss.VERDICT_ORDER %}<td>{{ b[code] }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+</div>

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}new run{% endblock %}
+{% block body %}
+<h1>New verification run</h1>
+<p class="sub">Servers, throttle and sampling come from <code>config.yaml</code>. Pick a test profile.</p>
+
+<form method="post" class="panel" style="max-width:560px">
+  <div class="kv" style="margin-bottom:14px">
+    <dt>Server A</dt><dd>{{ cfg.server_a.name }} — <span class="mono">{{ cfg.server_a.url }}</span>{% if cfg.server_a.auth %} <span class="chip">auth</span>{% endif %}</dd>
+    <dt>Server B</dt><dd>{{ cfg.server_b.name }} — <span class="mono">{{ cfg.server_b.url }}</span>{% if cfg.server_b.auth %} <span class="chip">auth</span>{% endif %}</dd>
+    <dt>Throttle</dt><dd>{{ cfg.server_a.throttle.label }} (both)</dd>
+    <dt>Samples/case</dt><dd>{{ cfg.samples_per_case }} interleaved A/B loads</dd>
+    <dt>Workers</dt><dd>{{ cfg.workers }} parallel cases</dd>
+  </div>
+
+  <label>Profile<br>
+    <select name="profile">
+      {% for p in profiles %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+    </select>
+  </label>
+  <p class="small">
+    {% for name, pr in cfg.profiles.items() %}
+      <b>{{ name }}</b>: letters={{ pr.browse_letters }}, profiles/type={{ pr.profiles_per_type }}, matrix={{ pr.query_matrix }}<br>
+    {% endfor %}
+  </p>
+
+  <label>Note (optional)<br><input type="text" name="note" style="width:100%"></label>
+  <p style="margin-top:16px"><button class="btn" type="submit">Queue run</button></p>
+</form>
+{% endblock %}

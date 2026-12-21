@@ -6,7 +6,7 @@ import {
   stripValuePrefix,
 } from "../helper/helper.js";
 
-export function _renderManifestationSection(profile, relations, data) {
+export function _renderManifestationSection(profile, data, relations) {
   let frag = "";
 
   frag += _renderDetailSection(profile);
@@ -24,7 +24,6 @@ export function _renderManifestationSection(profile, relations, data) {
       );
 
       if (firstWork && firstWork.hasOwnProperty("dcterms_description")) {
-        console.log("Found work object and heading element");
         headingDiv.innerHTML = firstWork["dcterms_description"];
       }
 
@@ -36,11 +35,7 @@ export function _renderManifestationSection(profile, relations, data) {
 }
 
 export function _renderManifestationSidebar(profile) {
-  let frag = "";
-
-  // frag +=
-
-  return frag;
+  return "";
 }
 
 function _renderDetailSection(profile) {

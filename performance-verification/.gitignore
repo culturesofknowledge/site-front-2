@@ -1,0 +1,8 @@
+# generated / local-only
+reports/
+*.log
+*.sqlite
+__pycache__/
+.venv/
+# real credentials live in these, copied from the committed templates
+*.local.yaml

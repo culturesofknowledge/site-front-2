@@ -1,0 +1,119 @@
+{# One case, full detail. Shared by case_detail.html (live) and the export
+   (report.html, once per case). `export` (bool) drops the live-only DOM-snapshot
+   links. Expects: d, images (bool), pixel_thr; run_id when not export. #}
+{% import "_macros.html" as m with context %}
+{% set ca = d.captures.get('a') or {} %}{% set cb = d.captures.get('b') or {} %}
+{% set susp = (d.content_diffs or [])|selectattr('class','equalto','SUSPICIOUS')|list %}
+{% set data = (d.content_diffs or [])|selectattr('class','equalto','DATA')|list %}
+{% set inv_a = (d.invariants or {}).get('a') or [] %}{% set inv_b = (d.invariants or {}).get('b') or [] %}
+{% set imgs = images if images is defined else true %}
+
+<div class="box">
+  <div class="ttl" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    {{ m.verdict_pill(d.verdict) }} <span class="mono">{{ d.path or '(home)' }}</span></div>
+  <p class="sub" style="margin-top:10px">
+    {{ d.kind }}{% if d.type %} · {{ d.type }}{% endif %}
+    · <span class="hastip" title="{{ gloss.concept('same_record').definition }}">{{ 'same record on both sides' if d.same_data else 'different data on each side' }}</span>
+    {% for tg in d.tags or [] %}<span class="chip">{{ tg }}</span>{% endfor %}<br>
+    {% if d.url_a %}A <a href="{{ d.url_a }}" target="_blank" class="mono">{{ d.url_a }}</a>
+      {% if not export %}<span class="small">(<a href="{{ url_for('case_rendered', run_id=run_id, case_id=d.case_id, server='a') }}" target="_blank">DOM</a>)</span>{% endif %}{% endif %}
+    {% if d.url_b %}{% if d.url_a %}<br>{% endif %}B <a href="{{ d.url_b }}" target="_blank" class="mono">{{ d.url_b }}</a>
+      {% if not export %}<span class="small">(<a href="{{ url_for('case_rendered', run_id=run_id, case_id=d.case_id, server='b') }}" target="_blank">DOM</a>)</span>{% endif %}{% endif %}
+  </p>
+
+  {% for n in d.notes or [] %}<div class="flash error">{{ n }}</div>{% endfor %}
+  {% if d.content_ready and (not d.content_ready.get('a') or not d.content_ready.get('b')) %}
+  <div class="flash error">Content region never finished loading on
+    {% if not d.content_ready.get('a') and not d.content_ready.get('b') %}<b>both servers</b>
+    {% elif not d.content_ready.get('a') %}<b>server A</b> (B was fine)
+    {% else %}<b>server B</b> (A was fine){% endif %}
+    — the screenshot and text below show that half-loaded state.</div>
+  {% endif %}
+  {% if d.worse_server %}
+  <div class="flash {{ 'error' if d.worse_server=='b' else 'ok' }}">
+    Problem on server <b>{{ d.worse_server|upper }}</b> only —
+    {{ 'the candidate (B) regressed.' if d.worse_server=='b' else 'the reference (A) has it; the candidate (B) is clean.' }}</div>
+  {% endif %}
+
+  <div class="stats">
+    {{ m.stat(d.weight, 'requests') }}
+    {{ m.stat(d.weight, 'bytes_kb') }}
+    {{ m.stat(d.timing, 'load') }}
+  </div>
+</div>
+
+<div class="box">
+  <h2>Screenshots{% if d.pixel_diff and d.pixel_diff.pct is not none %}
+    <span class="hint">— {{ '%.2f%%' % d.pixel_diff.pct }} of pixels differ{% if d.pixel_diff.w %} ({{ d.pixel_diff.w }}×{{ d.pixel_diff.h }}){% endif %}</span>{% endif %}</h2>
+  {% if imgs and (ca.screenshot_b64 or cb.screenshot_b64 or d.diff_image_b64) %}
+  <div class="imgrow{{ '' if d.diff_image_b64 else ' two' }}">
+    <figure><figcaption>Reference (A) — HTTP {{ ca.status }} · {{ ca.request_count }} req · {{ (ca.request_bytes/1024)|round|int if ca.request_bytes else 0 }} KB</figcaption>
+      <div class="shot-wrap">{% if ca.screenshot_b64 %}<img src="data:image/jpeg;base64,{{ ca.screenshot_b64 }}">{% else %}<p class="small">—</p>{% endif %}</div></figure>
+    <figure><figcaption>Candidate (B) — HTTP {{ cb.status }} · {{ cb.request_count }} req · {{ (cb.request_bytes/1024)|round|int if cb.request_bytes else 0 }} KB</figcaption>
+      <div class="shot-wrap">{% if cb.screenshot_b64 %}<img src="data:image/jpeg;base64,{{ cb.screenshot_b64 }}">{% else %}<p class="small">—</p>{% endif %}</div></figure>
+    {% if d.diff_image_b64 %}<figure><figcaption>Difference — red = changed</figcaption>
+      <div class="shot-wrap"><img src="data:image/jpeg;base64,{{ d.diff_image_b64 }}"></div></figure>{% endif %}
+  </div>
+  {% if not d.same_data %}<p class="hint">Different records on each side, so most of the red is data — judge layout by the structure check below.</p>{% endif %}
+  {% elif not imgs %}<p class="hint">Screenshots omitted from this export.</p>
+  {% else %}<p class="hint">No screenshots kept — this page was within the {{ pixel_thr }}% visual-difference threshold.</p>{% endif %}
+</div>
+
+{% if susp %}
+<div class="box">
+  <h2>Text changes worth a look <span class="hint">({{ susp|length }})</span></h2>
+  <div class="scrollx"><table><thead><tr><th>change</th><th>reference (A)</th><th>candidate (B)</th></tr></thead><tbody>
+  {% for x in susp %}<tr><td><span class="badge warn">{{ x.op }}</span></td><td class="mono">{{ x.a }}</td><td class="mono">{{ x.b }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</div>
+{% endif %}
+
+{% set struct_state = '<span class="badge bad">different</span>' if d.structural_diff else ('<span class="badge ok">same shape</span>' if d.fingerprint_a else '<span class="badge mut">not compared</span>') %}
+{% call m.sect('Structure check', struct_state|safe, open=d.structural_diff) %}
+  {% if d.structural_diff %}{{ m.diffblock(d.structural_diff) }}
+  {% elif d.fingerprint_a %}<p class="hint">Both pages share one structural fingerprint (<code>{{ d.fingerprint_a }}</code>) — every element, class and link pattern matches.</p>
+  {% else %}<p class="hint">Not compared — the page could not be measured.</p>{% endif %}
+{% endcall %}
+
+{% if data %}
+{% call m.sect('Data-only text differences', ('<span class="badge mut">' ~ data|length ~ ' expected</span>')|safe) %}
+  <div class="scrollx"><table><tbody>{% for x in data[:250] %}<tr><td class="mono small">{{ x.a }}</td><td class="mono small">{{ x.b }}</td></tr>{% endfor %}</tbody></table></div>
+  {% if data|length > 250 %}<p class="hint">…and {{ data|length - 250 }} more.</p>{% endif %}
+{% endcall %}
+{% endif %}
+
+{% if d.weight or d.timing %}
+{% call m.sect('Full timing breakdown') %}
+  <div class="scrollx"><table style="max-width:760px">
+  <thead><tr><th>measurement</th><th>reference (A)</th><th>candidate (B)</th><th>change (B−A)</th></tr></thead>
+  <tbody>
+  {% for r in d.weight %}<tr><td>{{ m.metric_name(r.metric) }}</td><td>{{ r.a }}</td><td>{{ r.b }}</td><td>{{ m.delta_cell(r) }}</td></tr>{% endfor %}
+  {% for r in d.timing %}<tr><td>{{ m.metric_name(r.metric) }}</td><td>{{ r.a }}</td><td>{{ r.b }}</td><td>{{ m.delta_cell(r) }}</td></tr>{% endfor %}
+  </tbody></table></div>
+{% endcall %}
+{% endif %}
+
+{% if d.api_calls.a or d.api_calls.b %}
+{% call m.sect('Data & search calls') %}
+  <div class="imgrow two">
+    <div><b>Reference (A)</b><table>{% for k,v in (d.api_calls.a or {}).items() %}<tr><td class="mono">{{ k }}</td><td>{{ v }}</td></tr>{% else %}<tr><td class="small">none</td></tr>{% endfor %}</table></div>
+    <div><b>Candidate (B)</b><table>{% for k,v in (d.api_calls.b or {}).items() %}<tr><td class="mono">{{ k }}</td><td>{{ v }}</td></tr>{% else %}<tr><td class="small">none</td></tr>{% endfor %}</table></div>
+  </div>
+{% endcall %}
+{% endif %}
+
+{% call m.sect('Per-server checks',
+   ('<span class="badge ok">all clear</span>' if not (inv_a or inv_b) else '<span class="badge warn">' ~ (inv_a|length + inv_b|length) ~ ' flagged</span>')|safe,
+   open=(inv_a or inv_b)) %}
+  <div class="imgrow two">
+  {% for side, inv in [('Reference (A)', inv_a), ('Candidate (B)', inv_b)] %}
+    <div><b>{{ side }}</b>
+    {% if inv %}{% for fx in inv %}<div class="small" style="color:var(--{{ 'bad' if fx.level=='error' else 'warn' }})">• {{ fx.msg }}</div>{% endfor %}
+    {% else %}<div class="small" style="color:var(--ok)">✓ all clear</div>{% endif %}</div>
+  {% endfor %}
+  </div>
+{% endcall %}
+
+{% if d.traceback %}
+{% call m.sect('Error detail', '', open=true) %}<pre class="diff">{{ d.traceback }}</pre>{% endcall %}
+{% endif %}

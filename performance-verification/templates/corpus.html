@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}corpus{% endblock %}
+{% block body %}
+<h1>Corpus <span class="small">({{ total }} cases)</span></h1>
+<p class="sub">Test cases harvested from server A's Solr, intersected with server B. Rebuild from <a href="{{ url_for('harvest') }}">Harvest</a>.</p>
+
+<h2>By kind / type</h2>
+<table style="max-width:520px"><thead><tr><th>kind</th><th>type</th><th>count</th></tr></thead>
+<tbody>{% for g in groups %}<tr><td>{{ g._id.kind }}</td><td>{{ g._id.type or '' }}</td><td>{{ g.n }}</td></tr>{% endfor %}</tbody></table>
+
+<h2>Tags</h2>
+<p>{% for t in tag_counts %}<a class="chip" href="{{ url_for('corpus', tag=t._id) }}">{{ t._id }} · {{ t.n }}</a> {% endfor %}</p>
+
+<h2>Cases</h2>
+<form method="get" class="panel filterbar">
+  <input type="hidden" name="page" value="1">
+  <select name="kind"><option value="">any kind</option>
+    {% for k in ['static','browse','search','profile'] %}<option {{ 'selected' if filters.kind==k }}>{{ k }}</option>{% endfor %}</select>
+  <input type="text" name="type" placeholder="type" value="{{ filters.type or '' }}" size="10">
+  <input type="text" name="tag" placeholder="tag" value="{{ filters.tag or '' }}" size="12">
+  <input type="text" name="q" placeholder="path contains…" value="{{ filters.q or '' }}" size="24">
+  <button class="btn ghost">filter</button>
+  <a class="btn ghost" href="{{ url_for('corpus') }}">clear</a>
+</form>
+
+{{ m.pager(pager, 'corpus') }}
+<table><thead><tr><th>kind</th><th>type</th><th>path</th><th>tags</th></tr></thead>
+<tbody>{% for c in sample %}<tr>
+<td class="small">{{ c.kind }}</td><td class="small">{{ c.type or '' }}</td>
+<td class="mono">{{ c.path }}</td>
+<td class="small">{% for t in c.tags or [] %}<span class="chip">{{ t }}</span>{% endfor %}</td>
+</tr>{% else %}<tr><td colspan="4" class="small">no cases match</td></tr>{% endfor %}</tbody></table>
+{{ m.pager(pager, 'corpus') }}
+{% endblock %}

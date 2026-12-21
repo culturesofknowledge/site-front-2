@@ -1,0 +1,99 @@
+{# ── verdict, compact: friendly label + hover tooltip (term + one-liner) ── #}
+{% macro verdict_badge(v) %}
+{%- set g = gloss.verdict(v) -%}
+<span class="badge {{ g.tone }}" title="{{ g.term }} — {{ g.short }}">{{ g.label }}</span>
+{%- endmacro %}
+
+{# ── verdict, headline: big label + code; hover = full meaning + what to do ─ #}
+{% macro verdict_pill(v) %}
+{%- set g = gloss.verdict(v) -%}
+<span class="vpill {{ g.tone }}" title="{{ g.term }} — {{ g.long }}{{ ('  →  ' ~ g.action) if g.action }}">
+  <span class="vpill-label">{{ g.label }}</span>
+  <span class="vpill-code">{{ g.term }}</span>
+</span>
+{%- endmacro %}
+
+{# ── metric name: friendly label, technical term underneath, hover = def ── #}
+{% macro metric_name(key) %}
+{%- set g = gloss.metric(key) -%}
+<span class="metric-name" title="{{ g.definition }}">{{ g.label }}<span class="term">{{ g.term }}</span></span>
+{%- endmacro %}
+
+{# ── a term that shows its plain-language meaning on hover ─────────────── #}
+{% macro define(key) %}
+{%- set g = gloss.concept(key) -%}
+<span class="define" title="{{ g.definition }}">{{ g.label }}</span>
+{%- endmacro %}
+
+{% macro delta_cell(row) %}
+  {%- if row -%}
+  {% set unit = gloss.metric(row.metric).unit %}
+  {% set cls = 'pos' if row.delta > 0 else ('neg' if row.delta < 0 else '') %}
+  <span class="delta {{ cls }}">{{ '%+g' % row.delta }}{{ (' ' ~ unit) if unit else '' }}
+  ({{ '%+.0f' % row.pct }}%)</span>
+  {%- if row.regressed %} <span class="badge bad" title="slower / heavier than the reference by more than the threshold">▲ worse</span>{% elif row.improved %} <span class="badge ok" title="faster / lighter than the reference by more than the threshold">▼ better</span>{% endif -%}
+  {%- endif -%}
+{% endmacro %}
+
+{# ── one headline number for the case page: label + Δ + A→B, from a row list ─ #}
+{% macro stat(rows, key) %}
+{%- set r = (rows or [])|selectattr('metric','equalto',key)|first -%}
+{%- set g = gloss.metric(key) -%}
+<div class="stat {{ 'pos' if r and r.delta > 0 else 'neg' if r and r.delta < 0 else '' }}">
+  <div class="sl" title="{{ g.definition }}">{{ g.label }}</div>
+  {%- if r %}
+  <div class="sv">{{ '%+g' % r.delta }}{{ (' ' ~ g.unit) if g.unit else '' }}
+    {%- if r.regressed %} <span class="badge bad">worse</span>{% elif r.improved %} <span class="badge ok">better</span>{% endif %}</div>
+  <div class="sd">{{ r.a }} → {{ r.b }} · {{ '%+.0f' % r.pct }}%</div>
+  {%- else %}<div class="sv">—</div>{% endif %}
+</div>
+{%- endmacro %}
+
+{# ── collapsible section: summary always shows the state, body opens on click ─ #}
+{% macro sect(title, state='', open=false) %}
+<details class="sect"{{ ' open' if open }}>
+  <summary>{{ title }}{% if state %}<span class="st">{{ state }}</span>{% endif %}</summary>
+  <div class="body">{{ caller() }}</div>
+</details>
+{% endmacro %}
+
+{% macro diffblock(lines) %}
+<pre class="diff">{% for l in lines -%}
+{% if l[:3] in ('+++','---') or l[:2]=='@@' %}<span class="hdr">{{ l }}</span>
+{% elif l[:1]=='+' %}<span class="add">{{ l }}</span>
+{% elif l[:1]=='-' %}<span class="del">{{ l }}</span>
+{% else %}{{ l }}
+{% endif %}{%- endfor %}</pre>
+{% endmacro %}
+
+{% macro _q(endpoint, extra, page) %}
+{%- set params = args.to_dict() -%}
+{%- set _ = params.update(extra) -%}
+{%- set _ = params.update({'page': page}) -%}
+{{- url_for(endpoint, **params) -}}
+{% endmacro %}
+
+{% macro pager(p, endpoint, extra={}) %}
+{% if p.pages > 1 %}
+<div class="pager">
+  {% if p.has_prev %}<a class="btn ghost sm" href="{{ _q(endpoint, extra, p.page-1)|trim }}">‹ prev</a>{% endif %}
+  <span class="cur">page {{ p.page }} / {{ p.pages }} &nbsp;·&nbsp; {{ p.start }}–{{ p.end }} of {{ p.total }}</span>
+  {% if p.has_next %}<a class="btn ghost sm" href="{{ _q(endpoint, extra, p.page+1)|trim }}">next ›</a>{% endif %}
+</div>
+{% else %}
+<div class="pager"><span class="cur">{{ p.total }} row{{ '' if p.total==1 else 's' }}</span></div>
+{% endif %}
+{% endmacro %}
+
+{# ── verdict legend: the six outcomes, colour-coded (Guide page) ───────── #}
+{% macro verdict_legend(compact=false) %}
+<div class="legend">
+  {% for code in gloss.VERDICT_ORDER %}{% set g = gloss.verdict(code) %}
+  <div class="item {{ g.tone }}">
+    <h4>{{ g.label }} <span class="code">{{ g.term }}</span></h4>
+    <p>{{ g.short if compact else g.long }}</p>
+    {% if not compact %}<p class="do">{{ g.action }}</p>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endmacro %}

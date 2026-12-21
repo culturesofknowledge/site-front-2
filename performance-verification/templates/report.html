@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>perf-verify report — run {{ run._id[-8:] }}</title>
+<style>
+{{ app_css }}
+/* ── export-only ──────────────────────────────────────────────────────── */
+body{padding:0}
+.rpt{max-width:1120px;margin:0 auto;padding:28px 24px 90px}
+.rpt-note{color:var(--mut);font-size:.8rem;margin:2px 0 10px}
+.case{scroll-margin-top:12px;margin:30px 0 10px}
+.case>.box:first-child{border-left:5px solid var(--line)}
+.case.ok>.box:first-child{border-left-color:var(--ok)}
+.case.info>.box:first-child{border-left-color:var(--info)}
+.case.warn>.box:first-child{border-left-color:var(--warn)}
+.case.bad>.box:first-child{border-left-color:var(--bad)}
+.case .ttl .mono{font-size:.82rem}
+.toc{columns:2;gap:26px;font-size:.85rem;margin:0}
+.toc a{display:block;padding:2px 0}
+.backtop{font-size:.75rem;margin:4px 0 0}
+@media print{
+  body{background:#fff}
+  .box,details.sect{box-shadow:none;break-inside:avoid}
+  details.sect[open]>summary{border-bottom:1px solid var(--line)}
+  .shot-wrap{max-height:none}
+  a{color:var(--fg)}
+}
+</style>
+</head>
+<body>
+<div class="rpt">
+
+{% set export = true %}
+{% set n_cases = n_cases_total %}
+{% set filtered = filters.verdict or filters.kind or filters.type or filters.q or filters.only %}
+
+{% include "_run_summary.html" %}
+
+{% if true %}
+<p class="rpt-note">
+  {% if not images %}Screenshots omitted from this export.{% endif %}
+  Details and screenshots are included only for pages worth a look (pixel difference over 1%, or SUSPICIOUS / LAYOUT_DIFF / ERROR); every page is still listed in the table.
+  {% if filtered %}Filtered to
+    {{ filters.verdict or '' }} {{ filters.kind or '' }} {{ filters.type or '' }}
+    {{ ('path~' ~ filters.q) if filters.q else '' }}{{ ' slower-only' if filters.only=='regress' else '' }}.{% endif %}
+</p>
+{% endif %}
+
+{% set detail_ids = cases|selectattr('review')|map(attribute='case_id')|map('string')|list %}
+<div class="box" id="pages">
+  <h2>Every page ({{ cases|length }}{% if filtered %} of {{ n_cases_total }}{% endif %})</h2>
+  {% include "_case_table.html" %}
+</div>
+
+{% for d in cases if d.review %}
+<section class="case {{ d.verdict_class }}" id="case-{{ d.case_id }}">
+  {% include "_case_detail.html" %}
+  <p class="backtop"><a href="#pages">↑ all pages</a></p>
+</section>
+{% endfor %}
+
+</div>
+</body>
+</html>

@@ -1,32 +1,16 @@
-import { getCollectionTitle } from "../js/profile/collectionDetails.js";
-import PersonChart from "./chart.js";
-import { buildSolrQuery } from "./helper/buildSolrQuery.js";
-
-import { _renderCommentProfile } from "./profile/commentFrag.js";
 import {
-  _renderImageProfile,
-  _renderImageSidebar,
-} from "./profile/imageFrag.js";
-import {
-  _renderInstitutionProfile,
-  _renderInstitutionSidebar,
-} from "./profile/institutionFrag.js";
-import {
-  _renderLocationProfile,
-  _renderLocationSidebar,
-} from "./profile/locationFrag.js";
-import {
-  _renderManifestationSection,
-  _renderManifestationSidebar,
-} from "./profile/manifestationFrag.js";
-import {
-  _renderGraphSection,
-  _renderPeopleProfile,
-  _renderPeopleSidebar,
-} from "./profile/peopleFrags.js";
-import { _renderWorkProfile, _renderWorkSidebar } from "./profile/workFrag.js";
+  PROFILE_DESCRIPTOR,
+  loadFragment,
+} from "./profile/profileFragLoader.js";
 import { searchQueryObj } from "./search.js";
+import { buildSolrQuery } from "./helper/buildSolrQuery.js";
 import { getLabel } from "./helper/getFieldLabls.js";
+
+const _relationsPromiseMap = new Map();
+// The image profile mounts two components (sidebar + main) that both request
+// the same image/manifestation data; memoise so each uuid is fetched once.
+const _imagesPromiseMap = new Map();
+const _manifestationDataPromiseMap = new Map();
 
 let emlo = {
   active: {},
@@ -36,6 +20,16 @@ let emlo = {
   template: null,
   openingQuery: null,
   components: [],
+
+  // Set by profile.edges.js, per migrated collection, from a single
+  // /profile-data/<collection>/<uuid> call: `queryAdapter` (a
+  // PrefetchedQueryAdapter) supplies the primary record without a network
+  // round trip, and `prefetchedExtras` supplies what MultiFields.synchronise()
+  // below would otherwise fetch itself (relations / images / manifestation
+  // data) one round trip at a time. Left null for every other collection,
+  // which keeps making those calls exactly as before.
+  queryAdapter: null,
+  prefetchedExtras: null,
 
   init: function () {
     if (!this.selector) {
@@ -59,13 +53,15 @@ let emlo = {
       );
     }
 
+    const queryAdapter = this.queryAdapter || new edges.es.SolrQueryAdapter();
+
     if (this.openingQuery) {
       this.active[this.selector] = new edges.Edge({
         selector: `#${this.selector}`,
         searchUrl: `${this.solrURL}${this.collection}`,
         openingQuery: new es.Query(this.openingQuery),
         template: this.template,
-        queryAdapter: new edges.es.SolrQueryAdapter(),
+        queryAdapter: queryAdapter,
         components: this.components,
       });
     } else {
@@ -73,11 +69,39 @@ let emlo = {
         selector: `#${this.selector}`,
         searchUrl: `${this.solrURL}${this.collection}`,
         template: this.template,
-        queryAdapter: new edges.es.SolrQueryAdapter(),
+        queryAdapter: queryAdapter,
         components: this.components,
       });
     }
   },
+};
+
+// Stands in for edges.es.SolrQueryAdapter when the primary record has
+// already been fetched (as part of a combined /profile-data/... call) —
+// resolves with it directly instead of making a second network request.
+// Mirrors SolrQueryAdapter's async success/error callback shape exactly so
+// edges.Edge's query cycle (doPrimaryQuery -> querySuccess -> synchronise
+// -> draw) runs completely unmodified.
+emlo.PrefetchedQueryAdapter = class extends edges.QueryAdapter {
+  constructor(doc) {
+    super();
+    this.doc = doc;
+  }
+
+  doQuery({ success }) {
+    Promise.resolve().then(() => {
+      success(
+        new es.Result({
+          raw: {
+            response: {
+              docs: this.doc ? [this.doc] : [],
+              numFound: this.doc ? 1 : 0,
+            },
+          },
+        })
+      );
+    });
+  }
 };
 
 emlo.ResultTemplate = class extends edges.Template {
@@ -2276,16 +2300,26 @@ emlo.MultiFields = class extends edges.Component {
       await this._appendResults({ results: results });
       this.hitCount = source.total();
       if (results && results.length > 0) {
-        let relations = await this._fetchRelations(results[0]["uuid"]);
+        let relations = emlo.prefetchedExtras
+          ? emlo.prefetchedExtras.relations
+          : await this._fetchRelations(results[0]["uuid"]);
         this.relationships = relations;
       }
 
       if (this.fetchTableData && this.tableDataFields.length > 0) {
         const result = results[0];
+        const prefetchedTableData = emlo.prefetchedExtras
+          ? emlo.prefetchedExtras.tableData
+          : null;
 
         for (const field of this.tableDataFields) {
           if (Object.prototype.hasOwnProperty.call(result, field)) {
-            if (field === "ox_hasResource-manifestation") {
+            if (
+              prefetchedTableData &&
+              Object.prototype.hasOwnProperty.call(prefetchedTableData, field)
+            ) {
+              this.gneratedData[field] = prefetchedTableData[field];
+            } else if (field === "ox_hasResource-manifestation") {
               // Query Solr directly by institution UUID to avoid sending thousands of UUIDs in a POST body
               this.gneratedData[field] = await this._fetchWorksByRelation(result["uuid"]);
             } else {
@@ -2322,25 +2356,22 @@ emlo.MultiFields = class extends edges.Component {
                 if (!this.gneratedData.hasOwnProperty("imageData")) {
                   this.gneratedData["imageData"] = {};
                 }
-
-                const payload = {
-                  solrCore: "image",
-                  uuids: [uuid],
-                  filter: "",
-                  objectKey: "uuid_related",
-                };
-
-                this.gneratedData["imageData"][uuid] = await this._fetchImages(
-                  uuid
-                );
-
                 if (!this.gneratedData.hasOwnProperty("manifestationData")) {
                   this.gneratedData["manifestationData"] = {};
                 }
 
-                // let relationsArray = await this._fetchManifestationData(uuid);
-
-                this.gneratedData["manifestationData"][uuid] = await this._fetchManifestationData(uuid);
+                if (emlo.prefetchedExtras) {
+                  this.gneratedData["imageData"][uuid] =
+                    emlo.prefetchedExtras.images[uuid] || [];
+                  this.gneratedData["manifestationData"][uuid] =
+                    emlo.prefetchedExtras.manifestationData[uuid] || {};
+                } else {
+                  this.gneratedData["imageData"][uuid] = await this._fetchImages(
+                    uuid
+                  );
+                  this.gneratedData["manifestationData"][uuid] =
+                    await this._fetchManifestationData(uuid);
+                }
               }
             }
           }
@@ -2359,24 +2390,34 @@ emlo.MultiFields = class extends edges.Component {
   }
 
   async _fetchManifestationData(uuid) {
-    try {
-      const response = await fetch(`/manifestation-data/${uuid}`, {
-        headers: {
-          "Content-Type": "application/json",
-        },
-      });
-
-      if (!response.ok) {
-        console.error(`Error fetching relations: ${response.statusText}`);
-        return [];
-      }
-
-      const json = await response.json();
-      return json;
-    } catch (err) {
-      console.error("Error while fetching relations", err);
-      return {};
+    if (_manifestationDataPromiseMap.has(uuid)) {
+      return _manifestationDataPromiseMap.get(uuid);
     }
+
+    const promise = (async () => {
+      try {
+        const response = await fetch(`/manifestation-data/${uuid}`, {
+          headers: {
+            "Content-Type": "application/json",
+          },
+        });
+
+        if (!response.ok) {
+          console.error(`Error fetching relations: ${response.statusText}`);
+          return [];
+        }
+
+        const json = await response.json();
+        return json;
+      } catch (err) {
+        console.error("Error while fetching relations", err);
+        return {};
+      }
+    })();
+
+    _manifestationDataPromiseMap.set(uuid, promise);
+    promise.catch(() => _manifestationDataPromiseMap.delete(uuid));
+    return promise;
   }
 
   async _fetchMoreWorkData(payload) {
@@ -2419,53 +2460,80 @@ emlo.MultiFields = class extends edges.Component {
   }
 
   async _fetchRelations(uuid) {
-    try {
-      const response = await fetch(
-        `/solr/all/select?q=uuid_related:${uuid}&wt=json&rows=9999`,
-        {
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json",
-          },
-        }
-      );
+    console.log("New code");
+    // reuse in-flight or resolved promise
+    if (_relationsPromiseMap.has(uuid)) {
+      return _relationsPromiseMap.get(uuid);
+    }
 
-      if (!response.ok) {
-        console.error(`Error fetching relations: ${response.statusText}`);
+    const promise = (async () => {
+      try {
+        const response = await fetch(
+          `/solr/all/select?q=uuid_related:${uuid}&wt=json&rows=9999`,
+          {
+            method: "GET",
+            headers: {
+              "Content-Type": "application/json",
+            },
+          }
+        );
+
+        if (!response.ok) {
+          console.error(`Error fetching relations: ${response.statusText}`);
+          return [];
+        }
+
+        const json = await response.json();
+        return json.response.docs; // ✅ SAME AS ORIGINAL
+      } catch (err) {
+        console.error("Error while fetching relations", err);
         return [];
       }
+    })();
 
-      const json = await response.json();
-      return json.response.docs;
-    } catch (err) {
-      console.error("Error while fetching relations", err);
-      return [];
-    }
+    _relationsPromiseMap.set(uuid, promise);
+
+    // if this call failed, allow retry next time
+    promise.catch(() => {
+      _relationsPromiseMap.delete(uuid);
+    });
+
+    return promise;
   }
 
   async _fetchImages(uuid) {
-    try {
-      const response = await fetch(
-        `/solr/images/select?q=uuid_related:${uuid}&wt=json&rows=9999`,
-        {
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json",
-          },
-        }
-      );
+    if (_imagesPromiseMap.has(uuid)) {
+      return _imagesPromiseMap.get(uuid);
+    }
 
-      if (!response.ok) {
-        console.error(`Error fetching relations: ${response.statusText}`);
+    const promise = (async () => {
+      try {
+        const response = await fetch(
+          `/solr/images/select?q=uuid_related:${uuid}&wt=json&rows=9999`,
+          {
+            method: "GET",
+            headers: {
+              "Content-Type": "application/json",
+            },
+          }
+        );
+
+        if (!response.ok) {
+          console.error(`Error fetching relations: ${response.statusText}`);
+          return [];
+        }
+
+        const json = await response.json();
+        return json.response.docs;
+      } catch (err) {
+        console.error("Error while fetching relations", err);
         return [];
       }
+    })();
 
-      const json = await response.json();
-      return json.response.docs;
-    } catch (err) {
-      console.error("Error while fetching relations", err);
-      return [];
-    }
+    _imagesPromiseMap.set(uuid, promise);
+    promise.catch(() => _imagesPromiseMap.delete(uuid));
+    return promise;
   }
 
   async _appendResults(params) {
@@ -4418,7 +4486,7 @@ emlo.ProfileLeftSideRenderer = class extends edges.Renderer {
     this.profileType = edges.util.getParam(params, "profileType", "");
   }
 
-  draw() {
+  async draw() {
     let frag = "";
     const result = this.component.results[0];
     let imageSrc = "/static/img/resources-icon.png",
@@ -4433,79 +4501,30 @@ emlo.ProfileLeftSideRenderer = class extends edges.Renderer {
     } else if (this.component.errorMessage) {
       frag = `<div class='error-message'>${this.component.errorMessage}</div>`; // Show error message
     } else if (this.component.results && this.component.results.length > 0) {
-      switch (this.profileType) {
-        case "people":
-          frag += _renderPeopleSidebar(
-            result,
-            this.component.gneratedData,
-            this.component.relationships
-          );
+      if (this.profileType != "") {
+        const sidebarFn = await loadFragment(this.profileType, "sidebar");
+        const desc = PROFILE_DESCRIPTOR[this.profileType];
 
+
+        if (this.profileType == "people") {
           const isOrg = result?.["ox_isOrganisation"] === true;
           imageSrc = isOrg
             ? "/static/img/people_icon.png"
             : "/static/img/person-icon.png";
           theTitle = isOrg ? "Organization" : "Person";
           footerType = "p";
+        } else {
+          // Metadata
+          footerType = desc.footerType;
+          imageSrc = desc.icon;
+          theTitle = desc.title;
+        }
 
-          break;
-        case "work":
-          frag += _renderWorkSidebar(
-            result,
-            this.component.relationships,
-            this.component.gneratedData
-          );
-          footerType = "w";
-          imageSrc = "/static/img/letter_icon.png";
-          theTitle = "Letter";
-          break;
-        case "location":
-          frag += _renderLocationSidebar(
-            result,
-            this.component.gneratedData,
-            this.component.relationships
-          );
-
-          footerType = "l";
-          imageSrc = "/static/img/places-icon.png";
-          theTitle = "Location";
-          break;
-        case "institution":
-          frag += _renderInstitutionSidebar(
-            result,
-            this.component.relationships
-          );
-          imageSrc = "/static/img/repository-icon.png";
-          footerType = "r";
-          theTitle = "Repository";
-          break;
-        case "comment":
-          frag += _renderCommentProfile();
-          footerType = "c";
-          theTitle = "Comment";
-          break;
-        case "image":
-          frag += _renderImageSidebar(
-            result,
-            this.component.relationships,
-            this.component.gneratedData
-          );
-          footerType = "i";
-          imageSrc = "/static/img/images-icon.png";
-          theTitle = "Image";
-          break;
-        case "manifestation":
-          frag += _renderManifestationSidebar(
-            result,
-            this.component.relationships,
-            this.component.gneratedData
-          );
-          footerType = "m";
-          imageSrc = "/static/img/resources-icon.png";
-          theTitle = "Document";
-          break;
-        default:
-          console.log("Nothing is valid");
+        frag += sidebarFn(
+          result,
+          this.component.gneratedData,
+          this.component.relationships
+        );
       }
 
       const currentDomain = window.location.origin;
@@ -4586,7 +4605,7 @@ emlo.ProfileRightRenderer = class extends edges.Renderer {
     this.dividerFrag = ` <hr class="yellow-divider" />`;
   }
 
-  draw() {
+  async draw() {
     let frag = "";
     const result = this.component.results[0];
     if (this.component.loading) {
@@ -4594,54 +4613,60 @@ emlo.ProfileRightRenderer = class extends edges.Renderer {
     } else if (this.component.errorMessage) {
       frag = `<div class='error-message'>${this.component.errorMessage}</div>`; // Show error message
     } else if (this.component.results && this.component.results.length > 0) {
-      switch (this.profileType) {
-        case "people":
-          frag += _renderPeopleProfile(
-            result,
-            this.component.gneratedData,
-            this.component.relationships
-          );
-          break;
-        case "work":
-          frag += _renderWorkProfile(
-            result,
-            this.component.relationships,
-            this.component.gneratedData
-          );
-          break;
-        case "location":
-          frag += _renderLocationProfile(
-            result,
-            this.component.gneratedData,
-            this.component.relationships
-          );
-          break;
-        case "institution":
-          frag += _renderInstitutionProfile(
-            result,
-            this.component.gneratedData
-          );
-          break;
-        case "comment":
-          frag += _renderCommentProfile();
-          break;
-        case "image":
-          frag += _renderImageProfile(
-            result,
-            this.component.relationships,
-            this.component.gneratedData
-          );
-          break;
-        case "manifestation":
-          frag += _renderManifestationSection(
-            result,
-            this.component.relationships,
-            this.component.gneratedData
-          );
-          break;
-        default:
-          console.log("Nothing is valid");
+      const renderFn = await loadFragment(this.profileType, "profile");
+
+      if (this.profileType != "") {
+        frag += renderFn(
+          result,
+          this.component.gneratedData,
+          this.component.relationships
+        );
       }
+
+      // switch (this.profileType) {
+      //   case "people":
+      //     frag += _renderPeopleProfile();
+      //     break;
+      //   case "work":
+      //     frag += _renderWorkProfile(
+      //       result,
+      //       this.component.relationships,
+      //       this.component.gneratedData
+      //     );
+      //     break;
+      //   case "location":
+      //     frag += _renderLocationProfile(
+      //       result,
+      //       this.component.gneratedData,
+      //       this.component.relationships
+      //     );
+      //     break;
+      //   case "institution":
+      //     frag += _renderInstitutionProfile(
+      //       result,
+      //       this.component.gneratedData
+      //     );
+      //     break;
+      //   case "comment":
+      //     frag += _renderCommentProfile();
+      //     break;
+      //   case "image":
+      //     frag += _renderImageProfile(
+      //       result,
+      //       this.component.relationships,
+      //       this.component.gneratedData
+      //     );
+      //     break;
+      //   case "manifestation":
+      //     frag += _renderManifestationSection(
+      //       result,
+      //       this.component.relationships,
+      //       this.component.gneratedData
+      //     );
+      //     break;
+      //   default:
+      //     console.log("Nothing is valid");
+      // }
     }
 
     const containerClasses = edges.util.styleClasses(
@@ -4664,8 +4689,6 @@ emlo.ProfileRightRenderer = class extends edges.Renderer {
     }
 
     this.component.context.html(container);
-    // _renderGraphSection(this.tableData);
-    // this.draw();
   }
 };
 
@@ -4785,421 +4808,6 @@ emlo.StatsRenderer = class extends edges.Renderer {
     } else {
       return 0;
     }
-  }
-};
-
-emlo.BarGraph = class extends edges.Component {
-  constructor(params) {
-    super(params);
-    this.solrCore = "";
-    this.fieldKeys = edges.util.getParam(params, "fieldKeys", []);
-    this.xAxisField = edges.util.getParam(params, "xAxisField", "");
-    this.results = [];
-    this.graphData = {};
-    this.cache = {};
-    this.loading = false; // To track loading state
-    this.showUnkown = false;
-  }
-
-  async synchronise() {
-    this.graphData = {};
-    this.loading = true;
-    this.renderer.draw();
-
-    const source = this.edge.result;
-
-    if (!source) {
-      this.loading = false;
-      return;
-    }
-
-    this.results = source.results();
-
-    if (this.results.length === 0) {
-      console.warn("No results found.");
-      this.loading = false;
-      this.renderer.draw();
-      return;
-    }
-
-    const solrCoreMap = new Map();
-    const uuidToFieldKeyMap = new Map();
-
-    // Collect UUIDs grouped by solrCore and track fieldKeys
-    for (const fieldKey of this.fieldKeys) {
-      const value = this.results[0]?.[fieldKey];
-
-      if (!value) {
-        console.warn(`No value found for fieldKey: ${fieldKey}`);
-        continue;
-      }
-
-      const valuesArray = Array.isArray(value) ? value : [value];
-
-      for (const val of valuesArray) {
-        const [solrCore, uuid] = val.split("/").slice(-2);
-
-        uuidToFieldKeyMap.set(uuid, fieldKey);
-
-        if (!solrCoreMap.has(solrCore)) {
-          solrCoreMap.set(solrCore, new Set());
-        }
-        solrCoreMap.get(solrCore).add(uuid);
-      }
-    }
-
-    // Iterate over solrCoreMap and fetch data
-    for (const [solrCore, uuids] of solrCoreMap.entries()) {
-      if (uuids.size === 0) continue; // Skip empty UUID sets
-      const uuidArray = Array.from(uuids);
-      const fieldData = await this._fetchGraphData(solrCore, uuidArray);
-
-      for (const doc of fieldData) {
-        const fieldKey = uuidToFieldKeyMap.get(doc.uuid);
-        if (fieldKey) {
-          if (!this.graphData[fieldKey]) {
-            this.graphData[fieldKey] = [];
-          }
-          this.graphData[fieldKey].push(doc);
-        }
-      }
-    }
-
-    this.loading = false;
-    this.renderer.draw();
-  }
-
-  async _fetchGraphData(solrCore, uuidArray) {
-    if (uuidArray.length === 0) {
-      console.warn("No UUIDs provided for Solr core:", solrCore);
-      return {};
-    }
-
-    const payload = {
-      solrCore: solrCore,
-      uuids: uuidArray,
-      filter: "", // Adjust if a filter is required
-    };
-
-    try {
-      const response = await fetch("/stats-new", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (!response.ok) {
-        console.error(
-          `Error fetching data for ${solrCore}: ${response.statusText}`
-        );
-        return {};
-      }
-
-      return await response.json();
-    } catch (error) {
-      console.error(`Error in fetchSolrData API call: ${error}`);
-      return {};
-    }
-  }
-};
-emlo.BarGraphRenderer = class extends edges.Renderer {
-  constructor(params) {
-    super(params);
-    this.namespace = "edges-custom-bargraph-display";
-    this.currentView = "separate"; // Default view
-    this.maxPoints = 20; // Max number of data points
-    this.graphHeight = 150;
-    this.graphWidth = 600;
-    this.barColor = "#007bff"; // Default bar color
-    this.hoverColor = "#EFC319"; // Hover bar color
-    this.marginAbove = 10; // Margin above the max value
-    this.margin = { top: 50, right: 20, bottom: 40, left: 40 }; // Margins for the chart
-    this.graphConfig = edges.util.getParam(params, "graphConfig", {});
-    this.personChart;
-  }
-
-  // You can set this graphConfig object externally
-  setGraphConfig(config) {
-    this.graphConfig = config;
-  }
-
-  draw() {
-    const container = this.component.loading
-      ? `<div class="loading-indicator">Loading, please wait...</div>`
-      : `
-      
-        <div id="${
-          this.namespace
-        }-container" class="custom-bar-graph-container content" style="padding-bottom:20px">
-          <div id="chart">
-            ${this._renderControls()}
-          </div>
-          <br/>
-          <div id="${this.namespace}-chart" style="display:grid"></div>
-        </div>
-      `;
-
-    this.component.context.html(container);
-    this.bindGraphEvents();
-    if (!this.component.loading) {
-      this._renderGraphs();
-    }
-  }
-
-  _renderControls() {
-    const graphDataKeys = Object.keys(this.component.graphData);
-
-    const fullscreenClass = edges.util.allClasses(
-      this.namespace,
-      "fullscreen",
-      this
-    );
-
-    const splitBarClass = edges.util.allClasses(
-      this.namespace,
-      "splitBar",
-      this
-    );
-    const stackBarClass = edges.util.allClasses(
-      this.namespace,
-      "stackBar",
-      this
-    );
-    const separateClass = edges.util.allClasses(
-      this.namespace,
-      "separate",
-      this
-    );
-    const unkownClass = edges.util.allClasses(this.namespace, "unkown", this);
-
-    if (graphDataKeys.length <= 1)
-      return `
-      <div class="button-bar">
-      <ul class="button-group screen">
-						<li>
-              <button id="fullscreen" class="${fullscreenClass} button tiny">Full Screen</button>
-            </li>
-					</ul>
-      </div> <br/>`;
-
-    return `
-    <div class="button-bar">
-					<ul class="button-group unknown">
-						<li><button id="show_unknown" class="${unkownClass} button tiny">Show unknown</button></li>
-					</ul>
-
-
-					<ul class="button-group bars">
-						<li>
-              <button id="bars_seperate" class="${separateClass} button tiny">Separate Charts</button>
-            </li>
-						<li>
-              <button id="bars_stacked" class="${stackBarClass} button tiny">Stacked Bar</button>
-            </li>
-						<li>
-              <button id="bars_split" class="${splitBarClass} button tiny">Split Bar</button>
-            </li>
-					</ul>
-
-					<ul class="button-group screen">
-						<li>
-              <button id="fullscreen" class="${fullscreenClass} button tiny">Full Screen</button>
-            </li>
-					</ul>
-				</div><br/>
-    `;
-  }
-
-  setYearCountsForGraphs(relevantWorksFieldname, data, counts) {
-    // Check if relevantWorksFieldname exists in profile
-    // if (profile.hasOwnProperty(relevantWorksFieldname)) {
-    let relationshipType;
-
-    // Determine relationship type based on the fieldname
-    if (relevantWorksFieldname === "frbr_creatorOf-work") {
-      relationshipType = "creator";
-    } else if (relevantWorksFieldname === "mail_recipientOf-work") {
-      relationshipType = "recipient";
-    } else if (relevantWorksFieldname === "dcterms_isReferencedBy-work") {
-      relationshipType = "mentioned";
-    } else {
-      // Invalid input
-      return;
-    }
-
-    const yearOfWorkFieldname = "ox_started-ox_year";
-
-    // Iterate through the data array
-    data.forEach((item) => {
-      const obj = item;
-
-      let year = "?";
-      if (obj.hasOwnProperty(yearOfWorkFieldname)) {
-        year = obj[yearOfWorkFieldname];
-      }
-
-      // Initialize year in counts if not already present
-      if (!counts.hasOwnProperty(year)) {
-        counts[year] = { creator: 0, recipient: 0, mentioned: 0 };
-      }
-
-      // Increment the value for the current type of work
-      counts[year][relationshipType] += 1;
-    });
-  }
-
-  _toLongFormat(d, p, i, z) {
-    for (i = 0, z = d.length; i < z; i++) {
-      p.push({
-        year: d[i][0],
-        mentioned: d[i][1],
-        recipient: d[i][2],
-        creator: d[i][3],
-      });
-    }
-    return p;
-  }
-
-  setFirstAndLastYearsForGraphs(counts) {
-    let maxYear = 1;
-    let minYear = 9999;
-
-    // Iterate through the keys of the counts object
-    for (let year in counts) {
-      if (counts.hasOwnProperty(year)) {
-        if (year === "?") {
-          year = 9999;
-        } else {
-          year = parseInt(year); // Convert the year to an integer (since the keys are strings)
-        }
-
-        if (year !== "?" && year !== 9999) {
-          if (year > maxYear) {
-            maxYear = year;
-          }
-          if (year < minYear) {
-            minYear = year;
-          }
-        }
-      }
-    }
-
-    return { minYear, maxYear };
-  }
-
-  setYearsWithZeroForGraphs(minYear, maxYear, counts) {
-    let year = minYear;
-
-    while (year < maxYear) {
-      if (!counts.hasOwnProperty(year)) {
-        counts[year] = { creator: 0, recipient: 0, mentioned: 0 };
-      }
-      year++;
-    }
-  }
-
-  _renderGraphs() {
-    const graphContainer = document.getElementById(`${this.namespace}-chart`);
-    graphContainer.innerHTML = ""; // Clear existing graphs
-
-    const counts = {};
-    for (const key in this.component.graphData) {
-      this.setYearCountsForGraphs(key, this.component.graphData[key], counts);
-    }
-
-    let first_and_last = this.setFirstAndLastYearsForGraphs(counts);
-
-    this.setYearsWithZeroForGraphs(
-      first_and_last.minYear,
-      first_and_last.maxYear,
-      counts
-    );
-
-    // Sort the years numerically
-    let sortedYears = Object.keys(counts).sort((yearA, yearB) => yearA - yearB);
-
-    let person_data = this._toLongFormat(
-      sortedYears.map(function (year) {
-        return [
-          year === "?" ? 9999 : parseInt(year, 10),
-          counts[year].mentioned,
-          counts[year].recipient,
-          counts[year].creator,
-        ];
-      }),
-      []
-    );
-
-    if (person_data.length > 0) {
-      // const person_chart = new PersonChart(person_data);
-      this.personChart = new PersonChart(person_data);
-      // person_chart.updateCharts(500, 0);
-    }
-  }
-
-  bindGraphEvents() {
-    const fullscreenSelector = edges.util.jsClassSelector(
-      this.namespace,
-      "fullscreen",
-      this
-    );
-
-    var splitBarSelector = edges.util.jsClassSelector(
-      this.namespace,
-      "splitBar",
-      this
-    );
-    var separateSelector = edges.util.jsClassSelector(
-      this.namespace,
-      "separate",
-      this
-    );
-    var stackedBarSelector = edges.util.jsClassSelector(
-      this.namespace,
-      "stackBar",
-      this
-    );
-
-    const unknownSelector = edges.util.jsClassSelector(
-      this.namespace,
-      "unkown",
-      this
-    );
-
-    edges.on(fullscreenSelector, "click", this, "toggleFullscreen");
-    edges.on(stackedBarSelector, "click", this, "stackedView");
-    edges.on(separateSelector, "click", this, "separateView");
-    edges.on(splitBarSelector, "click", this, "splitView");
-    edges.on(unknownSelector, "click", this, "toggleUnknown");
-  }
-
-  separateView() {
-    this.personChart.switchBars(3);
-  }
-
-  toggleUnknown() {
-    this.personChart.unknownShow(this.showUnkown);
-    this.showUnkown = !this.showUnkown;
-  }
-
-  stackedView() {
-    this.personChart.switchBars(1);
-  }
-
-  splitView() {
-    this.personChart.switchBars(2);
-  }
-
-  toggleFullscreen() {
-    this.personChart.launchFullScreen();
-  }
-
-  _reduceData(data) {
-    if (data.length <= this.maxPoints) return data;
-    const step = Math.ceil(data.length / this.maxPoints);
-    return data.filter((_, index) => index % step === 0);
   }
 };
 
@@ -5909,7 +5517,7 @@ function GenerateShortURL(id, type, currentDomain) {
   }
 }
 
-function _addUrlParam(field, term) {
+export function _addUrlParam(field, term) {
   let url_param_field = field;
   const url = new URL(window.location.href);
 

@@ -53,6 +53,20 @@ try {
     size: 999999999,
     queryStrings: [],
     sort: [{ field: "browse", order: "asc" }],
+    // "rdfs_seeAlso-resource" / "dcterms_identifier-uri_" deliberately
+    // excluded: not read anywhere in tableDisplay or ResultTableRenderer —
+    // confirmed by grepping every reference to both field names.
+    filters: [
+      "foaf_name",
+      "uuid",
+      "ox_totalWorksByAgent",
+      "ox_totalWorksAddressedToAgent",
+      "ox_totalWorksMentioningAgent",
+      "foaf_gender",
+      "skos_altLabel",
+      "ox_titlesRolesOccupations",
+      "object_type",
+    ],
   };
 
   // Add default must query
@@ -101,24 +115,6 @@ try {
       }
     }
   }
-
-  // Handle fields to return - TODO: Handle this part in edges
-  // emlo.openingQuery.queryStrings.push({
-  //     queryString: {
-  //         query: "*",
-  //         fields: [
-  //             "dcterms_identifier-uri_",
-  //             "foaf_name",
-  //             "skos_altLabel",
-  //             "ox_titlesRolesOccupations",
-  //             "foaf_gender",
-  //             "ox_totalWorksByAgent",
-  //             "ox_totalWorksAddressedToAgent",
-  //             "ox_totalWorksMentioningAgent",
-  //             "rdfs_seeAlso-resource"
-  //         ]
-  //     }
-  // });
 
   emlo.selector = "browse-people-results";
   emlo.collection = "/solr/people/select";

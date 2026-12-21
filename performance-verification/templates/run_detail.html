@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}run {{ ov.run._id[-8:] }}{% endblock %}
+{% block body %}
+{% set export = false %}
+{% set run = ov.run %}{% set summary = ov.summary %}{% set by_kind = ov.by_kind %}
+
+{% include "_run_summary.html" %}
+
+<div class="box">
+  <h2>Every page ({{ ov.n_cases }})</h2>
+  {% include "_case_table.html" %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+{% if run.status in ('running','starting','queued') %}
+setInterval(async()=>{
+  const r = await fetch("{{ url_for('api_run', run_id=run._id) }}"); const j = await r.json();
+  const p = j.progress||{}, tot=p.total||0, done=p.done||0;
+  const pb=document.getElementById('pb'), pt=document.getElementById('pt');
+  if(pb) pb.style.width = (tot? 100*done/tot : 0)+'%';
+  if(pt) pt.textContent = done+'/'+tot;
+  if(j.status && !['running','starting','queued'].includes(j.status)) location.reload();
+}, 4000);
+{% endif %}
+
+document.getElementById('exportbtn')?.addEventListener('click', function(){
+  const a = this, label = a.textContent;
+  a.classList.add('disabled'); a.style.pointerEvents = 'none'; a.textContent = 'preparing report…';
+  setTimeout(() => { a.style.pointerEvents = ''; a.classList.remove('disabled'); a.textContent = label; }, 6000);
+});
+</script>
+{% endblock %}

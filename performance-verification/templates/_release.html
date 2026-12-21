@@ -1,0 +1,98 @@
+{# Release readiness — the sign-off block at the top of a completed run (live
+   and export). Expects: release (report.release_readiness), export (bool). #}
+{% set r = release %}
+{% set tone = {'GO':'ok','GO AFTER REVIEW':'warn','NO-GO':'bad'}.get(r.decision,'mut') %}
+{% macro pct(v) %}{% if v is none %}—{% else %}<span class="delta {{ 'pos' if v>0 else 'neg' if v<0 else '' }}">{{ '%+.0f' % v }}%</span>{% endif %}{% endmacro %}
+{% macro caselink(x) %}{% if export %}<a class="mono" href="#case-{{ x.case_id }}">{{ x.path }}</a>{% else %}<a class="mono" href="{{ url_for('case_detail', run_id=run._id, case_id=x.case_id) }}">{{ x.path }}</a>{% endif %}{% endmacro %}
+
+<div class="box rel {{ tone }}">
+  <h2>Release readiness</h2>
+  <div class="cards">
+    <div class="card {{ tone }}" title="{{ r.reason }}"><div class="n">{{ r.decision }}</div><div class="l">OK to roll out B?</div></div>
+    <div class="card {{ {'High':'ok','Medium':'warn','Low':'bad'}[r.confidence] }}"><div class="n">{{ r.confidence }}</div><div class="l">Confidence</div></div>
+    <div class="card {{ {'faster':'ok','slower':'bad'}.get(r.speed_verdict,'') }}" title="median change in time-to-settled across every page; negative = B faster">
+      <div class="n">{{ pct(r.m_settle) }}</div><div class="l">Speed: {{ r.speed_verdict }}</div></div>
+    <div class="card"><div class="n">{{ r.n }}</div><div class="l">Pages tested</div></div>
+    <div class="card"><div class="n">{{ r.n_profiles }}{% if r.sweep_checked %} + {{ '{:,}'.format(r.sweep_checked) }}{% endif %}</div><div class="l">Profile pages tested{% if r.sweep_checked %} (A/B + every-page){% endif %}</div></div>
+  </div>
+  <p><b>{{ r.decision }}</b> — {{ r.reason }}.
+    B made {{ '%.0f' % (100*r.faster_share) }}% of pages faster; typical page:
+    time {{ pct(r.m_settle) }}, requests {{ pct(r.m_req) }}, bytes {{ pct(r.m_bytes) }}.</p>
+
+  <div class="rel-grid">
+    <div>
+      <h3>Pages tested</h3>
+      <table><tbody>
+        {% for k,v in r.by_kind.items() %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}
+        <tr><td><b>total</b></td><td><b>{{ r.n }}</b></td></tr>
+      </tbody></table>
+      <p class="small">Search: {{ r.n_search }} queries ({{ r.n_complex }} complex) across {{ r.search_types|length }} query shapes.</p>
+    </div>
+    <div>
+      <h3>Profile pages tested</h3>
+      <table><thead><tr><th>type</th><th>pages</th><th title="PASS / data-only, or B is the clean side">clean on B</th></tr></thead><tbody>
+        {% for t,p in r.profiles.items() %}<tr><td>{{ t }}</td><td>{{ p.n }}</td>
+          <td class="{{ 'neg delta' if p.n and p.clean==p.n else 'pos delta' if p.n else '' }}">{{ p.clean }}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </div>
+
+  {% if r.pixel.n %}
+  <h3>Screenshot match ({{ '{:,}'.format(r.pixel.n) }} pages, A vs B)</h3>
+  <p>{% if r.pixel.under %}<b class="delta pos">{{ r.pixel.under|length }} page(s) under {{ r.pixel.thr_match }}% match</b>{% else %}<b class="delta neg">Every page is at least {{ r.pixel.thr_match }}% identical</b>{% endif %}
+    · median match {{ '%.1f' % r.pixel.median }}% · lowest {{ '%.1f' % r.pixel.min }}%</p>
+  {% if r.pixel.under %}<table><thead><tr><th>match</th><th>page</th><th></th></tr></thead><tbody>
+    {% for x in r.pixel.under %}<tr><td class="delta pos">{{ x.match }}%{% if x.retest is not none %} → {{ x.retest }}%{% endif %}</td><td>{{ caselink(x) }}</td>
+      <td class="small">{{ 'list page — re-check: same layout, different records' if x.data else '' }}</td></tr>{% endfor %}
+  </tbody></table>{% endif %}
+  {% if r.pixel.cleared %}<p class="small">{{ r.pixel.cleared|length }} page(s) were under {{ r.pixel.thr_match }}% in the main run (screenshot taken while one side was still loading) and match when re-checked in isolation:</p>
+  <table><thead><tr><th>main run → re-check</th><th>page</th></tr></thead><tbody>
+    {% for x in r.pixel.cleared %}<tr><td>{{ x.match }}% → <b class="delta neg">{{ x.retest }}%</b></td><td>{{ caselink(x) }}</td></tr>{% endfor %}
+  </tbody></table>{% endif %}
+  {% endif %}
+
+  {% if r.sweep %}
+  <h3>Every page checked ({{ '{:,}'.format(r.sweep_checked) }} profiles, no sampling)</h3>
+  <p class="small">Each record's page and its /profile-data call fetched on B: status, valid JSON, right record returned. Connection drops retried; "retried" counts pages that needed it.</p>
+  <div class="scrollx"><table>
+    <thead><tr><th>type</th><th>records on B</th><th>checked</th><th>OK</th><th>failed</th><th>retried</th><th>data call p50 / p95 / max</th><th>data size p50 / max</th>
+      <th title="record data identical on A and B (fields stripped on purpose excluded)">identical A=B</th><th title="record data differs">differ</th><th title="record not on A">only on B</th>
+      <th title="mean server time, page + data call">avg load A → B</th></tr></thead>
+    <tbody>{% for t,v in r.sweep.items() %}<tr><td>{{ t }}</td><td>{{ '{:,}'.format(v.n_records) }}</td><td>{{ '{:,}'.format(v.checked) }}</td>
+      <td class="delta neg">{{ '{:,}'.format(v.ok) }}</td><td class="{{ 'delta pos' if v.checked - v.ok else '' }}">{{ v.checked - v.ok }}</td><td>{{ v.retried }}</td>
+      <td>{{ v.ms_p50 }} / {{ v.ms_p95 }} / {{ v.ms_max }} ms</td><td>{{ v.kb_p50 }} / {{ v.kb_max }} KB</td>
+      {% if v.compared %}<td class="delta neg">{{ '{:,}'.format(v.identical) }}</td><td class="{{ 'delta pos' if v.differ else '' }}">{{ v.differ }}</td><td>{{ v.only_b }}</td>
+      <td>{{ v.avg_ms_a }} → {{ v.avg_ms_b }} ms</td>{% else %}<td colspan="4" class="small">not compared</td>{% endif %}</tr>{% endfor %}</tbody>
+  </table></div>
+  {% for t,v in r.sweep.items() if v.problems %}<details open><summary><b>{{ t }}: {{ v.checked - v.ok }} failed</b></summary><ul>
+    {% for x in v.problems %}<li><span class="mono">{{ x.uuid }}</span> — {{ x.problems|join('; ') }}</li>{% endfor %}</ul></details>{% endfor %}
+  {% endif %}
+
+  <h3>Is it faster? (median change, B vs A; negative = better)</h3>
+  <div class="scrollx"><table>
+    <thead><tr><th>pages</th>{% for m in r.speed_metrics %}<th>{{ gloss.metric(m).label if gloss.metric(m) else m }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for k,row in r.speed.items() %}<tr><td>{{ k }}</td>
+      {% for m in r.speed_metrics %}<td>{{ pct(row[m].median_pct) }} <span class="small">({{ row[m].better }}/{{ row[m].n }} better)</span></td>{% endfor %}
+    </tr>{% endfor %}</tbody>
+  </table></div>
+
+  <h3>Confidence: {{ r.confidence }}</h3>
+  <table><tbody>{% for label, ok, detail in r.checks %}
+    <tr><td>{{ '✔' if ok else '✘' }}</td><td>{{ label }}</td><td class="small">{{ detail }}</td></tr>
+  {% endfor %}</tbody></table>
+  <p class="small">High = every check passes · Medium = up to two fail · Low = more.</p>
+
+  {% if r.retest %}<p class="small"><b>Isolated re-test:</b> the {{ r.retest.n }} flagged pages were re-run with nothing else loading the servers —
+    blocking {{ r.retest.before.blockers }} → {{ r.blockers|length }}, to review {{ r.retest.before.review }} → {{ r.review|length }},
+    slower on B {{ r.retest.before.slower }} → {{ r.slower|length }}. The lists below are after the re-test.</p>{% endif %}
+  {% if r.data_layout %}<details><summary><b>Layout differences explained by data ({{ r.data_layout|length }})</b> — re-checked: page skeleton and every results-table row template identical on A and B; only which records are listed differs</summary>
+    <ul>{% for x in r.data_layout %}<li>{{ caselink(x) }}</li>{% endfor %}</ul></details>{% endif %}
+  {% if r.notes %}<h3>Notes</h3><ul>{% for n in r.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+
+  {% if r.blockers %}<h3>Blocking ({{ r.blockers|length }}) — candidate regressed</h3>
+    <ul>{% for x in r.blockers[:50] %}<li>{{ x.verdict }} · {{ caselink(x) }}</li>{% endfor %}</ul>{% endif %}
+  {% if r.review %}<h3>To review ({{ r.review|length }}) — suspicious text changes</h3>
+    <ul>{% for x in r.review[:50] %}<li>{{ caselink(x) }}</li>{% endfor %}</ul>{% endif %}
+  {% if r.slower %}<details><summary><b>Measurably slower on B ({{ r.slower|length }} of {{ r.n }})</b> — finished settling &gt;15% and &gt;100 ms later</summary>
+    <ul>{% for x in r.slower %}<li>{{ caselink(x) }}</li>{% endfor %}</ul></details>{% endif %}
+</div>

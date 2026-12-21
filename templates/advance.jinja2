@@ -259,10 +259,10 @@ input[type="checkbox"]:checked {
 
 
 {% block extra_js_bottom %}
-{% include "_edges_common_js.jinja2" %}
-<script type="module" src="../static/js/repository_dropdown.edges.js"></script>
-<script type="module" src="../static/js/tooltip.js"></script>
-<script src="../static/js/clearFields.js"></script>
+<script src="{{ url_for('static', filename='js/combo_box.js') }}"> </script>
+<script type="module" src="{{ url_for('static', filename='js/repository_dropdown.edges.js') }}"></script>
+<script type="module" src="{{ url_for('static', filename='js/tooltip.js') }}"></script>
+<script src="{{ url_for('static', filename='js/clearFields.js') }}"></script>
 
 <script>
 const inputs = [

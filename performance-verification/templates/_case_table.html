@@ -1,0 +1,57 @@
+{# The "every page" table. Shared by run_detail.html (live: filter + pager,
+   rows link to the case page) and the export (all rows, link to #case-<id>
+   anchors in the same document). Expects: rows, run, export. #}
+{% import "_macros.html" as m with context %}
+
+{% if not export %}
+<form method="get" class="filterbar" style="margin-bottom:14px">
+  <input type="hidden" name="page" value="1">
+  <select name="verdict"><option value="">any verdict</option>
+    {% for v in gloss.VERDICT_ORDER %}<option value="{{ v }}" {{ 'selected' if filters.verdict==v }}>{{ gloss.verdict(v).label }}</option>{% endfor %}</select>
+  <select name="kind"><option value="">any kind</option>
+    {% for k in ['static','browse','search','profile'] %}<option {{ 'selected' if filters.kind==k }}>{{ k }}</option>{% endfor %}</select>
+  <input type="text" name="type" placeholder="type" value="{{ filters.type or '' }}" size="10">
+  <input type="text" name="q" placeholder="path contains…" value="{{ filters.q or '' }}" size="24">
+  <label class="small"><input type="checkbox" name="only" value="regress" {{ 'checked' if filters.only=='regress' }}> only slower pages</label>
+  <button class="btn ghost">filter</button>
+  <a class="btn ghost" href="{{ url_for('run_detail', run_id=run._id) }}">clear</a>
+</form>
+{{ m.pager(pager, 'run_detail', {'run_id': run._id}) }}
+{% endif %}
+
+<div class="scrollx"><table>
+<thead><tr><th>verdict</th><th>page</th>
+  <th title="text changes flagged as worth a human look (headings, labels, buttons)">flags</th>
+  <th title="{{ gloss.concept('pixel').definition }}">screenshot&nbsp;Δ</th>
+  <th>{{ m.metric_name('requests') }}</th>
+  <th>{{ m.metric_name('bytes_kb') }}</th>
+  <th>{{ m.metric_name('load') }}</th></tr></thead>
+<tbody>
+{% for r in rows %}
+{% set load = (r.timing or [])|selectattr('metric','equalto','load')|first %}
+{% set req = (r.weight or [])|selectattr('metric','equalto','requests')|first %}
+{% set byt = (r.weight or [])|selectattr('metric','equalto','bytes_kb')|first %}
+{% set href = (('#case-' ~ r.case_id) if detail_ids is not defined or r.case_id|string in detail_ids else '') if export else url_for('case_detail', run_id=run._id, case_id=r.case_id) %}
+<tr>
+  <td>{% if href %}<a href="{{ href }}">{{ m.verdict_badge(r.verdict) }}</a>{% else %}{{ m.verdict_badge(r.verdict) }}{% endif %}</td>
+  <td>
+    {% if href %}<a href="{{ href }}" class="mono">{{ r.path or '(home)' }}</a>{% else %}<span class="mono">{{ r.path or '(home)' }}</span>{% endif %}
+    <div class="small">{{ r.kind }}{% if r.type %} · {{ r.type }}{% endif %}</div>
+  </td>
+  <td class="small">
+    {% if r.susp %}<span class="badge warn" title="text changes worth a look">{{ r.susp }} ⚠</span>{% endif %}
+    {% if r.content_ready and not r.content_ready.get('a') %}<span class="badge bad" title="server A content never finished loading">A ⏳</span>{% endif %}
+    {% if r.content_ready and not r.content_ready.get('b') %}<span class="badge bad" title="server B content never finished loading">B ⏳</span>{% endif %}
+  </td>
+  <td class="small">{% if r.pixel_pct is not none %}{{ '%.2f%%' % r.pixel_pct }}{% endif %}</td>
+  <td class="small">{{ m.delta_cell(req) }}</td>
+  <td class="small">{{ m.delta_cell(byt) }}</td>
+  <td class="small">{{ m.delta_cell(load) }}</td>
+</tr>
+{% else %}
+<tr><td colspan="7" class="small">no cases match</td></tr>
+{% endfor %}
+</tbody>
+</table></div>
+
+{% if not export %}{{ m.pager(pager, 'run_detail', {'run_id': run._id}) }}{% endif %}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ d.path or 'case' }}{% endblock %}
+{% block body %}
+{% set export = false %}
+{% set images = true %}
+{% set pixel_thr = cfg.pixel_diff_pct %}
+<p class="small"><a href="{{ url_for('run_detail', run_id=run_id) }}">← run {{ run_id[-8:] }}</a></p>
+{% include "_case_detail.html" %}
+{% endblock %}

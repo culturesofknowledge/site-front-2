@@ -1,6 +1,8 @@
 volumes:
   redis:
   test_run_state:   # persists .test_run/ results across restarts
+  perf_mongo:
+  perf_reports:
 
 services:
   web:
@@ -76,3 +78,27 @@ services:
     command: bash -c "/data/index.sh"
     volumes:
       - ${CSV_FOLDER_IMPORT_PATH}:/data/csv_import_files
+
+  # ── Performance verification (A/B harness) ────────────────────────────────
+  # Opt-in: not started by a plain `docker compose up`.
+  #   docker compose --profile perf up -d perf-verification   -> http://localhost:8900
+  # Setup + maintenance: performance-verification/README.md
+  perf-mongo:
+    profiles: ["perf"]
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - perf_mongo:/data/db
+
+  perf-verification:
+    profiles: ["perf"]
+    build: ./performance-verification
+    restart: unless-stopped
+    depends_on:
+      - perf-mongo
+    ports:
+      - "127.0.0.1:8900:8900"   # no login on this UI: keep it local
+    volumes:
+      - ./performance-verification/config.docker.local.yaml:/app/config.docker.local.yaml:ro
+      - perf_reports:/app/reports
+    shm_size: "1gb"             # Chromium crashes on the 64MB default

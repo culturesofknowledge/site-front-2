@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}harvest{% endblock %}
+{% block body %}
+<h1>Harvest corpus</h1>
+<p class="sub">Reads candidate record ids and facet values from <b>server A</b>'s Solr
+(<span class="mono">{{ cfg.server_a.url }}{{ cfg.server_a.solr_path }}</span>), keeps only
+ids that also exist on <b>server B</b>, and (re)builds the <a href="{{ url_for('corpus') }}">corpus</a>
+({{ corpus_n }} cases now).</p>
+
+{% if not state.running %}
+<form method="post"><button class="btn" type="submit">Run harvest</button></form>
+{% else %}
+<p><span class="badge info">running…</span></p>
+{% endif %}
+
+<pre class="diff" id="log">{{ '\n'.join(state.log) }}</pre>
+{% if state.result %}<div class="flash ok">done — {{ state.result }}</div>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+async function poll(){
+  const r = await fetch("{{ url_for('api_harvest') }}"); const j = await r.json();
+  document.getElementById('log').textContent = j.log.join('\n');
+  if(j.running) setTimeout(poll, 1500); else if({{ 'true' if state.running else 'false' }}) location.reload();
+}
+{% if state.running %}poll();{% endif %}
+</script>
+{% endblock %}

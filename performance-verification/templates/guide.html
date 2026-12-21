@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}guide{% endblock %}
+{% block body %}
+<h1>How to read a verification run</h1>
+<p class="sub">
+  This tool loads every page on two versions of the EMLO site — a
+  <b>reference</b> (server A, known-good) and a <b>candidate</b> (server B, the
+  one being checked) — and reports where they differ. Below is what every
+  label, verdict and number on the run pages means, in plain terms.
+</p>
+
+<div class="guide-toc">
+  <a href="#flow">The short version</a>
+  <a href="#verdicts">Verdicts</a>
+  <a href="#timing">Speed measurements</a>
+  <a href="#weight">Size measurements</a>
+  <a href="#concepts">Everything else</a>
+</div>
+
+<h2 id="flow">The short version</h2>
+<p class="lead">
+  A <b>run</b> checks every page in the corpus. Each page gets one <b>verdict</b>
+  — from <b>{{ gloss.verdict('PASS').label }}</b> (nothing changed) up to
+  <b>{{ gloss.verdict('LAYOUT_DIFF').label }}</b> (the page really is different).
+  Start at the run summary: if the only cards with numbers are
+  <b>{{ gloss.verdict('PASS').label }}</b> and
+  <b>{{ gloss.verdict('DATA_ONLY').label }}</b>, the candidate is clean. Anything
+  in the amber or red cards is a case to open and look at. The speed and size
+  tables tell you whether the candidate got heavier or slower, page by page.
+</p>
+
+<h2 id="verdicts">Verdicts — the six outcomes</h2>
+<p class="lead">
+  Every page ends up in exactly one of these. They are ordered here, and on the
+  run page, from most to least important. The coloured bar on the left is the
+  same colour used for that verdict everywhere in the tool.
+</p>
+{{ m.verdict_legend() }}
+
+<h2 id="timing">Speed measurements</h2>
+<p class="lead">
+  All times are in milliseconds (ms) and are the
+  {{ m.define('median') }} of several loads. Smaller is better. Raw load times
+  depend partly on how much data a server holds, so treat a difference here as a
+  hint and confirm it against the size measurements below.
+</p>
+<div class="defs">
+  {% for key in gloss.TIMING_METRICS %}{% set g = gloss.metric(key) %}
+  <div class="row">
+    <div class="name">{{ g.label }}<span class="term">{{ g.term }}</span></div>
+    <div class="body">{{ g.definition }}{% if g.unit %}<span class="unit">{{ g.unit }}</span>{% endif %}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<h2 id="weight">Size measurements</h2>
+<p class="lead">
+  These barely depend on the data each server holds, so they are the most
+  reliable way to tell whether the candidate got heavier. Smaller is better.
+</p>
+<div class="defs">
+  {% for key in gloss.WEIGHT_METRICS %}{% set g = gloss.metric(key) %}
+  <div class="row">
+    <div class="name">{{ g.label }}<span class="term">{{ g.term }}</span></div>
+    <div class="body">{{ g.definition }}{% if g.unit %}<span class="unit">{{ g.unit }}</span>{% endif %}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<h2 id="concepts">Everything else on the pages</h2>
+<div class="defs">
+  {% for c in gloss.CONCEPTS %}
+  <div class="row">
+    <div class="name">{{ c.label }}<span class="term">{{ c.term }}</span></div>
+    <div class="body">{{ c.definition }}</div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

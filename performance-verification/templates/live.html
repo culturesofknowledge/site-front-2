@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}live{% endblock %}
+{% block body %}
+<div class="box">
+  <h2>Pixel match — laptop</h2>
+  <div id="px" class="small">loading…</div>
+  <div class="panel"><div class="pbar"><span id="pxbar" style="width:0%"></span></div>
+  <span class="small" id="pxt"></span></div>
+</div>
+<div class="box">
+  <h2>All records — DigitalOcean</h2>
+  <div id="sw" class="small">loading…</div>
+  <div class="scrollx"><table>
+    <thead><tr><th>Type</th><th>Checked</th><th>%</th><th>Problems</th><th>Rate</th></tr></thead>
+    <tbody id="swt"></tbody>
+  </table></div>
+</div>
+<p class="small">Refreshes every 10 s. DigitalOcean is read over ssh every 2 min.</p>
+{% endblock %}
+{% block scripts %}
+<script>
+const fmt = n => (n ?? 0).toLocaleString();
+function eta(done, tot, rate){ if(!rate||!tot) return ''; const h=(tot-done)/rate/3600; return h<1? Math.round(h*60)+' min left' : h.toFixed(1)+' h left'; }
+async function tick(){
+  let j; try { j = await (await fetch("{{ url_for('api_live') }}")).json(); } catch(e){ document.getElementById('px').textContent='dashboard unreachable'; return; }
+  const p = j.pixel;
+  if(p){
+    const d=p.progress.done||0, t=p.progress.total||0;
+    const started = p.started_at? (Date.now()-Date.parse(p.started_at))/1000 : 0;
+    const rate = started>60 && d? d/started : 0;
+    const v = Object.entries(p.totals||{}).map(([k,n])=>k+' '+fmt(n)).join(' · ');
+    document.getElementById('px').innerHTML =
+      `<a href="/runs/${p.id}">run ${p.id.slice(-8)}</a> — <b>${p.status}</b> · ${p.workers} workers · heartbeat ${p.heartbeat_age_s ?? '–'}s ago` +
+      (v? `<br>${v}`:'') + (p.error? `<br><b>error:</b> ${p.error}`:'');
+    document.getElementById('pxbar').style.width = (t? 100*d/t:0)+'%';
+    document.getElementById('pxt').textContent = `${fmt(d)}/${fmt(t)} ${rate? '· '+(rate*3600).toFixed(0)+' pages/h · '+eta(d,t,rate):''}`;
+  } else document.getElementById('px').textContent='no pixel run';
+  const s = j.sweep;
+  document.getElementById('sw').innerHTML = s.reachable===false
+    ? `<b>unreachable</b> since ${s.unreachable_since} — ${s.error||''}`
+    : s.checked_at ? `${s.finished?'<b>finished</b>':(s.running?'<b>running</b>':'<b>NOT running</b>')} · problems ${fmt(s.problems)} · checked ${s.checked_at}<br><code>${s.last_line||''}</code>` : 'first check pending…';
+  document.getElementById('swt').innerHTML = (s.types||[]).map(r => r.total
+    ? `<tr><td>${r.type}</td><td>${fmt(r.done)}/${fmt(r.total)}</td><td>${(100*r.done/r.total).toFixed(1)}%</td><td>${fmt(r.problems)}</td><td>${r.done<r.total? r.rate+'/s · '+eta(r.done,r.total,r.rate):'done'}</td></tr>`
+    : `<tr><td>${r.type}</td><td colspan="4" class="small">waiting</td></tr>`).join('');
+}
+tick(); setInterval(tick, 10000);
+</script>
+{% endblock %}

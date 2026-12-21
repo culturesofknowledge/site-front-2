@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}runs{% endblock %}
+{% block body %}
+<h1>Verification runs</h1>
+<p class="sub">Each run loads every page on the reference (A) and the candidate (B) and reports where they differ.
+  <a href="{{ url_for('guide') }}">Guide</a>.</p>
+<p><a class="btn" href="{{ url_for('new_run') }}">+ New run</a></p>
+
+{{ m.pager(pager, 'runs') }}
+<table>
+<thead><tr>
+  <th>Run</th><th>Profile</th><th>Status</th><th>Progress</th>
+  <th title="pages needing a look — worst first">Findings</th>
+  <th title="clean pages (match + data-only)">Clean</th>
+  <th title="pages the candidate made slower / faster">Speed</th>
+  <th>Started</th><th></th>
+</tr></thead>
+<tbody>
+{% for r in runs %}
+{% set t = r.totals or {} %}{% set p = r.progress or {} %}
+{% set done = p.get('done',0) %}{% set tot = p.get('total',0) %}
+<tr>
+  <td><a href="{{ url_for('run_detail', run_id=r._id) }}" class="mono">{{ r._id[-8:] }}</a></td>
+  <td>{{ r.profile }}{% if r.note %}<div class="small">{{ r.note }}</div>{% endif %}</td>
+  <td>
+    <span class="badge {{ {'completed':'ok','running':'info','queued':'mut','starting':'info','failed':'bad','cancelled':'warn'}.get(r.status,'mut') }}">{{ r.status }}</span>
+    {% if r.error %}<div class="small" style="color:var(--bad)">{{ r.error }}</div>{% endif %}
+  </td>
+  <td style="min-width:120px">
+    <div class="pbar"><span style="width:{{ (100*done/tot) if tot else 0 }}%"></span></div>
+    <span class="small">{{ done }}/{{ tot }}</span>
+  </td>
+  <td>
+    {% set ns = namespace(found=false) %}
+    {% for code in ['LAYOUT_DIFF','ERROR','ONE_SIDED','SUSPICIOUS'] %}
+      {% if t.get(code) %}{% set ns.found = true %}
+        <span class="badge {{ gloss.verdict(code).tone }}" title="{{ gloss.verdict(code).term }} — {{ gloss.verdict(code).short }}">{{ t[code] }} {{ gloss.verdict(code).label|lower }}</span>
+      {% endif %}
+    {% endfor %}
+    {% if not ns.found and r.status == 'completed' %}<span class="small">none</span>{% endif %}
+  </td>
+  <td class="small">{{ (t.get('PASS',0) + t.get('DATA_ONLY',0)) or '' }}</td>
+  <td class="small">
+    {% set su = r.summary or {} %}
+    {% if su.timing_regressions %}<span class="delta pos" title="slower">▲{{ su.timing_regressions }}</span>{% endif %}
+    {% if su.timing_improvements %}<span class="delta neg" title="faster">▼{{ su.timing_improvements }}</span>{% endif %}
+  </td>
+  <td class="small">{{ (r.started_at or r.created_at).strftime('%m-%d %H:%M') if (r.started_at or r.created_at) }}</td>
+  <td>
+    {% if r.status in ('queued','running','starting') %}
+      <form class="inline" method="post" action="{{ url_for('cancel_run', run_id=r._id) }}"><button class="btn ghost sm">stop</button></form>
+    {% else %}
+      <form class="inline" method="post" action="{{ url_for('delete_run', run_id=r._id) }}" onsubmit="return confirm('delete run and all its data?')"><button class="btn ghost sm">del</button></form>
+    {% endif %}
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="9" class="small">no runs yet — <a href="{{ url_for('new_run') }}">start one</a></td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endblock %}
+{% block scripts %}
+<script>if (document.querySelector('td .badge.info')) setTimeout(()=>location.reload(), 5000);</script>
+{% endblock %}

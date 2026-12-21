@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}perf-verify{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body>
+{% if not db_ok %}<div class="banner">database unreachable — data may be stale and runs cannot progress</div>{% endif %}
+<header>
+  <span class="brand">EMLO&nbsp;perf-verify</span>
+  <nav>
+    <a href="{{ url_for('live_page') }}">Live</a>
+    <a href="{{ url_for('runs') }}">Runs</a>
+    <a href="{{ url_for('new_run') }}">New run</a>
+    <a href="{{ url_for('corpus') }}">Corpus</a>
+    <a href="{{ url_for('harvest') }}">Harvest</a>
+    <a href="{{ url_for('guide') }}">Guide</a>
+  </nav>
+  <span class="meta">
+    <span title="reference — the known-good version">A {{ cfg.server_a.name }}</span> ·
+    <span title="candidate — the version being checked">B {{ cfg.server_b.name }}</span> ·
+    <span title="simulated network speed applied to both servers">net {{ cfg.server_a.throttle.label }}</span>
+  </span>
+</header>
+<main>
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+    {% for cat,msg in msgs %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+  {% endwith %}
+  {% block body %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>

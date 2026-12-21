@@ -77,7 +77,7 @@ def send_comment():
     email_body = (
         "Email via EMLO website\n"
         "======================\n\n"
-        f"Comment on record: http://emlo.bodleian.ox.ac.uk/profile/{type}/{id}\n\n"
+        f"Comment on record: https://emlo.bodleian.ox.ac.uk/profile/{type}/{id}\n\n"
         f"From: {name}\n"
         f"Email: {email}\n\n"
         f"Message:\n{comment}\n"

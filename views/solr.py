@@ -265,9 +265,7 @@ def _collection_year_data(institution_uuid):
         for future in as_completed(futures):
             all_results.extend(future.result())
 
-    # A work can have manifestations that fall into different batches above,
-    # so the same work doc can come back more than once. Dedupe by uuid.
-    return list({doc['uuid']: doc for doc in all_results}.values())
+    return all_results
 
 
 @solr_bp.route('/collection-year-data/<institution_uuid>', methods=['GET'])

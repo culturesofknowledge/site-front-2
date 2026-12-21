@@ -101,4 +101,6 @@ services:
     volumes:
       - ./performance-verification/config.docker.local.yaml:/app/config.docker.local.yaml:ro
       - perf_reports:/app/reports
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach servers running on the host (Linux)
     shm_size: "1gb"             # Chromium crashes on the 64MB default

@@ -38,6 +38,7 @@ mid-run.
 From the repo root. Needs Docker only; Mongo and Chromium are inside the images.
 
 ```bash
+# step 1 is mandatory: without this file compose creates an empty folder in its place and the container will not start
 cp performance-verification/config.docker.yaml performance-verification/config.docker.local.yaml
 # edit the .local file: servers.a / servers.b url + auth, profiles. It is git-ignored: never commit credentials.
 docker compose --profile perf up -d --build perf-verification     # UI at http://localhost:8900
@@ -45,8 +46,14 @@ docker compose --profile perf exec perf-verification python cli.py harvest
 docker compose --profile perf exec perf-verification python cli.py run --profile smoke
 ```
 
+`run` blocks the terminal until it finishes. To follow it, open the UI
+(http://localhost:8900) and click the run, or start runs from the UI's **New run**
+page instead. Wrong credentials show up as 401s and an empty corpus after `harvest`.
+Other commands (`retry`, `retest`, `export`, `sweep`, ...) are listed by
+`python cli.py --help`; the host-based release procedure is in `RUNBOOK.md`.
+
 Then open the UI and click the run. The `perf` profile keeps it out of a plain
-`docker compose up`. The UI has no login, so it is bound to `127.0.0.1` only.
+`docker compose up`. The UI has no login, so compose publishes it on `127.0.0.1` only (inside the container it listens on all interfaces).
 
 To test a local branch, run it on the host (or another compose project) and point
 `servers.b.url` at it, e.g. `http://host.docker.internal:5004/`. Both servers
@@ -59,10 +66,12 @@ should read the same Solr data, otherwise you compare data, not code.
 | Stop | `docker compose --profile perf stop perf-verification perf-mongo` |
 | Results | Stored in the `perf_mongo` volume, so they survive restarts and rebuilds. |
 | Exported reports | `reports/` is git-ignored and regenerated each run. Docker keeps it in the `perf_reports` volume. Download from the UI's **Export report** button. |
-| Wipe all history | `docker compose --profile perf down -v` (deletes both volumes) |
+| Wipe all history | `docker compose --profile perf down -v` (deletes both volumes: results **and** exported reports) |
+| Back up results | `docker compose --profile perf exec perf-mongo mongodump --archive > pv-backup.archive` (restore with `mongorestore --archive < pv-backup.archive`) |
+| Upgrade Mongo | Change the `mongo:7` tag in `docker-compose.yml`; take a backup first. |
 | Change config | Edit `config.docker.local.yaml`, then `docker compose --profile perf restart perf-verification` |
 | After code changes | `docker compose --profile perf up -d --build perf-verification` |
-| Upgrade Playwright | Change the pin in `requirements.txt`, rebuild (the image re-downloads the matching Chromium). |
+| Upgrade Playwright | Change the pin in `requirements.txt`, rebuild (re-downloads Chromium, takes a few minutes). |
 | Chromium crashes | Needs `shm_size: 1gb` (already set in `docker-compose.yml`). |
 | Run says `failed: database unreachable` | `perf-mongo` is down; start it and re-run. |
 | Disk | `page_captures` grows with every run (screenshots of non-PASS cases). Wipe with the line above when old runs are no longer needed. |

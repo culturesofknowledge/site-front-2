@@ -1,4 +1,4 @@
-# Template — copy to config.local.yaml (git-ignored) and fill in auth. config.local.yaml wins when present.
+# Docker template. Copy to config.docker.local.yaml (git-ignored), fill in the server urls + auth. The container reads only that file.
 # ─────────────────────────────────────────────────────────────────────────────
 #  EMLO performance-verification — configuration
 #  Nothing in the code is hardcoded; every knob lives here.
@@ -8,7 +8,7 @@
 # or unreachable. If Mongo drops while running, in-flight runs are marked
 # failed ("database unreachable") and the UI shows a banner.
 mongo_uri: "mongodb://perf-mongo:27017"   # the perf-mongo service in docker-compose.yml
-mongo_db: "emlo_perf_release_20261027"   # was emlo_perf_verification (Sept runs live there)
+mongo_db: "emlo_perf_verification"
 
 # The two deployments to compare. `a` is the reference, `b` is the candidate.
 servers:

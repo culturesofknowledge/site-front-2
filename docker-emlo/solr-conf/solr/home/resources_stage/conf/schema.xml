@@ -21,10 +21,10 @@
         <!--
         Default numeric field types. For faster range queries, consider the tint/tfloat/tlong/tdouble types.
         -->
-        <fieldType name="long" class="solr.TrieLongField" precisionStep="0" omitNorms="true" positionIncrementGap="0"/>
+        <fieldType name="long" class="solr.LongPointField" docValues="true" omitNorms="true" positionIncrementGap="0"/>
 
         <!-- A Trie based date field for faster date range queries and date faceting. -->
-        <fieldType name="tdate" class="solr.TrieDateField" omitNorms="true" precisionStep="6" positionIncrementGap="0"/>
+        <fieldType name="tdate" class="solr.DatePointField" docValues="true" omitNorms="true" positionIncrementGap="0"/>
 
 
         <!-- A text field that uses WordDelimiterFilter to enable splitting and matching of
@@ -114,8 +114,6 @@
 
 
     <uniqueKey>dcterms_identifier-uuid_</uniqueKey> <!-- Field to use to determine and enforce document uniqueness. this field is marked with required="false", it will be a required field -->
-    <defaultSearchField>default_search_field</defaultSearchField> <!-- field for the QueryParser to use when an explicit fieldname is absent -->
-    <solrQueryParser defaultOperator="OR"/> <!-- SolrQueryParser configuration: defaultOperator="AND|OR" -->
 
 
     <copyField source="dcterms_identifier-uuid_" dest="id"/>

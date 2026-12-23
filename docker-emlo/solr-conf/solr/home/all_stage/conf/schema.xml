@@ -71,8 +71,8 @@
         <!--
           Default numeric field types. For faster range queries, consider the tint/tfloat/tlong/tdouble types.
         -->
-        <fieldType name="int" class="solr.TrieIntField" precisionStep="0" omitNorms="true" positionIncrementGap="0"/>
-        <fieldType name="long" class="solr.TrieLongField" precisionStep="0" omitNorms="true" positionIncrementGap="0"/>
+        <fieldType name="int" class="solr.IntPointField" docValues="true" omitNorms="true" positionIncrementGap="0"/>
+        <fieldType name="long" class="solr.LongPointField" docValues="true" omitNorms="true" positionIncrementGap="0"/>
 
         <!--
          Numeric field types that index each value at various levels of precision
@@ -84,8 +84,8 @@
          indexed per value, slightly larger index size, and faster range queries.
          A precisionStep of 0 disables indexing at different precision levels.
         -->
-        <fieldType name="tint" class="solr.TrieIntField" precisionStep="8" omitNorms="true" positionIncrementGap="0"/>
-        <fieldType name="tdouble" class="solr.TrieDoubleField" precisionStep="8" omitNorms="true" positionIncrementGap="0"/>
+        <fieldType name="tint" class="solr.IntPointField" docValues="true" omitNorms="true" positionIncrementGap="0"/>
+        <fieldType name="tdouble" class="solr.DoublePointField" docValues="true" omitNorms="true" positionIncrementGap="0"/>
 
         <!-- The format for this date field is of the form 1995-12-31T23:59:59Z, and
              is a more restricted form of the canonical representation of dateTime
@@ -109,10 +109,10 @@
 
              Note: For faster range queries, consider the tdate type
           -->
-        <fieldType name="date" class="solr.TrieDateField" omitNorms="true" precisionStep="0" positionIncrementGap="0"/>
+        <fieldType name="date" class="solr.DatePointField" docValues="true" omitNorms="true" positionIncrementGap="0"/>
 
         <!-- A Trie based date field for faster date range queries and date faceting. -->
-        <fieldType name="tdate" class="solr.TrieDateField" omitNorms="true" precisionStep="6" positionIncrementGap="0"/>
+        <fieldType name="tdate" class="solr.DatePointField" docValues="true" omitNorms="true" positionIncrementGap="0"/>
 
         <!-- A text field that only splits on whitespace for exact matching of words -->
         <fieldType name="text_ws" class="solr.TextField" positionIncrementGap="100">
@@ -165,7 +165,7 @@
             </analyzer>
         </fieldType>
 
-        <fieldType name="location" class="solr.LatLonType" subFieldSuffix="_coordinate" />
+        <fieldType name="location" class="solr.LatLonPointSpatialField" />
         <fieldType name="location_rpt" class="solr.SpatialRecursivePrefixTreeFieldType"/>
 
         <fieldType name="uuid" class="solr.UUIDField" indexed="true" />
@@ -569,14 +569,10 @@
 
         <!-- end CofK: all -->
 
-        <dynamicField name="*_coordinate"  type="tdouble" indexed="true"  stored="false"/>
-
-    </fields>
+            </fields>
 
 
     <uniqueKey>dcterms_identifier-uuid_</uniqueKey><!-- Field to use to determine and enforce document uniqueness. Unless this field is marked with required="false", it will be a required field -->
-    <defaultSearchField>default_search_field</defaultSearchField><!-- field for the QueryParser to use when an explicit fieldname is absent -->
-    <solrQueryParser defaultOperator="OR"/><!-- SolrQueryParser configuration: defaultOperator="AND|OR" -->
 
     <!-- copyField commands copy one field to another at the time a document
           is added to the index.  It's used either to index the same field differently,

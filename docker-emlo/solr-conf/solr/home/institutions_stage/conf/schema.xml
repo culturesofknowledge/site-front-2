@@ -114,6 +114,7 @@
                 />
         <filter class="solr.WordDelimiterFilterFactory" generateWordParts="1" generateNumberParts="1" catenateWords="1" catenateNumbers="1" catenateAll="0" splitOnCaseChange="1"/>
         <filter class="solr.LowerCaseFilterFactory"/>
+        <filter class="solr.ASCIIFoldingFilterFactory"/>
       </analyzer>
       <analyzer type="query">
         <tokenizer class="solr.WhitespaceTokenizerFactory"/>
@@ -123,6 +124,7 @@
                 />
         <filter class="solr.WordDelimiterFilterFactory" generateWordParts="1" generateNumberParts="1" catenateWords="0" catenateNumbers="0" catenateAll="0" splitOnCaseChange="1"/>
         <filter class="solr.LowerCaseFilterFactory"/>
+        <filter class="solr.ASCIIFoldingFilterFactory"/>
       </analyzer>
     </fieldType>
 	  <!-- This is an example of using the KeywordTokenizer along
@@ -139,6 +141,7 @@
 				   when you want your sorting to be case insensitive
 				-->
 			  <filter class="solr.LowerCaseFilterFactory" />
+			  <filter class="solr.ASCIIFoldingFilterFactory"/>
 			  <!-- The TrimFilter removes any leading or trailing whitespace -->
 			  <filter class="solr.TrimFilterFactory" />
 			  <!-- The PatternReplaceFilter gives you the flexibility to use
@@ -152,9 +155,10 @@
 
 				   http://java.sun.com/j2se/1.5.0/docs/api/java/util/regex/package-summary.html
 				-->
-			  <filter class="solr.PatternReplaceFilterFactory"
-					  pattern="([^a-z])" replacement="" replace="all"
-			  />
+			  <!-- Keep the first comma as a space, which sorts below a-z, so "Ka, C" comes before "Kaas, N" -->
+			  <filter class="solr.PatternReplaceFilterFactory" pattern="[^a-z,]" replacement="" replace="all"/>
+			  <filter class="solr.PatternReplaceFilterFactory" pattern="," replacement=" " replace="first"/>
+			  <filter class="solr.PatternReplaceFilterFactory" pattern="," replacement="" replace="all"/>
 		  </analyzer>
 	  </fieldType>
 

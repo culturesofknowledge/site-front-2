@@ -1,6 +1,6 @@
 # Solr 6.2 to 9.10.1 upgrade: what changed and how we handled it
 
-Branch: `solr_upgrade`. All changes are under `docker-emlo/solr-conf/`. Nothing is committed yet.
+Branch: `solr_upgrade`. All changes are under `docker-emlo/solr-conf/`. The upgrade itself is committed.
 Last updated: 2026-12-23. Checked against the actual diffs (54 files, +248 / -698).
 
 ## Why each change was needed
@@ -37,7 +37,7 @@ Solr 9 does not start cleanly without a `solr.xml` in the home folder (it falls 
 
 ### Things deliberately left alone
 - Analyzers and field types in the text chain are unchanged. Solr logs "TokenFilterFactory is using deprecated 6.2.1 emulation" warnings. They are harmless.
-- No application code changed. The Flask proxy (`views/solr.py`) only forwards queries, and the app only requests `wt=json`.
+- No application code changed for the upgrade. The Flask proxy (`views/solr.py`) only forwards queries, and the app only requests `wt=json`.
 
 ## Gotchas found along the way
 1. **The live Solr 6 stack and the repo share the config.** `docker-compose-kush.yml` mounts `docker-emlo/solr-conf/solr/home` directly. With Solr 9 configs in the working tree, the Solr 6 container fails to load all 18 cores. Switch the stack and the configs together.
@@ -71,6 +71,13 @@ Solr 9 does not start cleanly without a `solr.xml` in the home folder (it falls 
 ## Rollback
 Switch the compose file and the configs back together: check out the previous `docker-emlo/solr-conf` from `dev`, and use the old `docker-emlo/solr-data`.
 
-## Not part of the upgrade (still to do after it passes verification)
-- 4.1 accent-insensitive search (`ASCIIFoldingFilterFactory`)
-- 4.2 surname-first browse ordering (`alphaOnlySort` drops the comma)
+## Added after the upgrade was verified (all 18 schemas)
+| Change | Reason |
+|---|---|
+| `ASCIIFoldingFilterFactory` in the text analyzers and `alphaOnlySort` | Accented and unaccented spellings match each other |
+| `alphaOnlySort` keeps the first comma as a space | Browse lists surnames first: "Ka, C" before "Kaas, N" |
+
+Both need a full reindex. Verified 2026-12-24 on a full reindex: record counts identical to the Solr 6 baseline,
+letter K has no surname-order errors for people or places, accented and unaccented searches return equal counts,
+and browse, search and the 8 profile types load in headless Chromium.
+Deployment steps: `solr9-migration-steps.md`.

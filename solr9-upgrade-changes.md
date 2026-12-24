@@ -76,6 +76,7 @@ Switch the compose file and the configs back together: check out the previous `d
 |---|---|
 | `ASCIIFoldingFilterFactory` in the text analyzers and `alphaOnlySort` | Accented and unaccented spellings match each other |
 | `alphaOnlySort` keeps the first comma as a space | Browse lists surnames first: "Ka, C" before "Kaas, N" |
+| `charFilter` removing `\p{M}` in the same analyzers | Some names store the accent as a separate character, which folding does not remove |
 
 Both need a full reindex. Verified 2026-12-24 on a full reindex: record counts identical to the Solr 6 baseline,
 letter K has no surname-order errors for people or places, accented and unaccented searches return equal counts,

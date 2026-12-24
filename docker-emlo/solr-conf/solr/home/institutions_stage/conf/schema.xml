@@ -104,6 +104,7 @@
         -->
     <fieldType name="text" class="solr.TextField" positionIncrementGap="100">
       <analyzer type="index">
+        <charFilter class="solr.PatternReplaceCharFilterFactory" pattern="\p{M}" replacement=""/>
         <tokenizer class="solr.WhitespaceTokenizerFactory"/>
         <!-- Case insensitive stop word removal.
           analyzers to leave a 'gap' for more accurate phrase queries.
@@ -117,6 +118,7 @@
         <filter class="solr.ASCIIFoldingFilterFactory"/>
       </analyzer>
       <analyzer type="query">
+        <charFilter class="solr.PatternReplaceCharFilterFactory" pattern="\p{M}" replacement=""/>
         <tokenizer class="solr.WhitespaceTokenizerFactory"/>
         <filter class="solr.StopFilterFactory"
                 ignoreCase="true"
@@ -136,6 +138,7 @@
 			  <!-- KeywordTokenizer does no actual tokenizing, so the entire
 				   input string is preserved as a single token
 				-->
+			  <charFilter class="solr.PatternReplaceCharFilterFactory" pattern="\p{M}" replacement=""/>
 			  <tokenizer class="solr.KeywordTokenizerFactory"/>
 			  <!-- The LowerCase TokenFilter does what you expect, which can be
 				   when you want your sorting to be case insensitive
